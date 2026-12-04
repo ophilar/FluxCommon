@@ -26,5 +26,5 @@ python -m pip install --no-deps --no-index --target "$tmp/python" "$tmp/artifact
   PYTHONPATH="$tmp/python" python -m unittest discover -s "$root/packages/run-provenance/tests" -v
 )
 
-mkdir "$root/dist"
+mkdir -p "$root/dist"
 cp "$tmp/artifacts/"* "$root/dist/"
