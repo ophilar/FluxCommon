@@ -20,7 +20,7 @@ test('exact and censored Gaussian conditioning preserve valid variance',()=>{
   assert.ok(censored.sd<2);
 });
 test('correlated information can justify probing even when both one-step values are negative',()=>{
-  const actions=[{axes:[axis(.45,.25)],cost:.075},{axes:[axis(.45,.25)],cost:.075}];
+  const actions=[{axes:[axis(.45,.25)],cost:.085},{axes:[axis(.45,.25)],cost:.085}];
   const values=finish(twoStepParetoValuesSteps([[.5]],actions,(i,j)=>i===j?.0625:-.0625,64));
   assert.ok(values.every(v=>v.oneStep<0));
   assert.ok(values.every(v=>v.continuation>0));
