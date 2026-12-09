@@ -293,3 +293,54 @@ export function selectWarmStart(seeds, eligible, availableMs, admit) {
     if (seed.probeWallMs <= availableMs(point)) return {point, expectedProbeMs: seed.probeWallMs};
   }
 }
+
+/** Independent Gaussian posterior probability of a rectangular event. Bounds
+ * are inclusive; undefined endpoints denote unbounded directions. */
+export function gaussianRectangleProbability(channels, bounds) {
+  if (channels.length !== bounds.length) throw new RangeError('Channel and bound dimensions differ');
+  let probability = 1;
+  for (let i = 0; i < channels.length; i++) {
+    const {mean, sd} = channels[i];
+    const {lower = -Infinity, upper = Infinity} = bounds[i];
+    if (!Number.isFinite(mean) || !Number.isFinite(sd) || sd < 0 || Number.isNaN(lower) || Number.isNaN(upper))
+      throw new RangeError('Invalid Gaussian rectangle');
+    if (lower > upper) return 0;
+    if (sd < Number.EPSILON) {
+      if (mean < lower || mean > upper) return 0;
+      continue;
+    }
+    const a = (lower - mean) / sd, b = (upper - mean) / sd;
+    // Evaluate positive-tail intervals by symmetry to avoid cancellation.
+    const mass = a > 0 ? Math.exp(logNormalCdf(-a)) - Math.exp(logNormalCdf(-b))
+      : Math.exp(logNormalCdf(b)) - Math.exp(logNormalCdf(a));
+    probability *= Math.max(0, Math.min(1, mass));
+  }
+  return probability;
+}
+
+/** Upper bound on probability of a feasible point not covered by any incumbent
+ * rectangle. The union coverage is at least the largest individual coverage.
+ * Independence is an explicit marginal-surrogate approximation, not a joint
+ * GP or a calibrated probability certificate. */
+export function gaussianNoveltyUpper(channels, feasible, covered) {
+  const pFeasible = gaussianRectangleProbability(channels, feasible);
+  let pCovered = 0;
+  for (const rectangle of covered) {
+    if (rectangle.length !== channels.length) throw new RangeError('Channel and bound dimensions differ');
+    const intersection = feasible.map((bound, i) => ({
+      lower: Math.max(bound.lower ?? -Infinity, rectangle[i].lower ?? -Infinity),
+      upper: Math.min(bound.upper ?? Infinity, rectangle[i].upper ?? Infinity),
+    }));
+    pCovered = Math.max(pCovered, gaussianRectangleProbability(channels, intersection));
+  }
+  return Math.max(0, Math.min(1, pFeasible - pCovered));
+}
+
+/** Bernoulli decision entropy in nats. When probability is approximate, this
+ * is a local acquisition proxy rather than a bound on information gain. */
+export function binaryDecisionEntropy(probability) {
+  if (!Number.isFinite(probability) || probability < 0 || probability > 1)
+    throw new RangeError('Probability outside [0,1]');
+  return probability === 0 || probability === 1 ? 0 :
+    -probability * Math.log(probability) - (1 - probability) * Math.log1p(-probability);
+}

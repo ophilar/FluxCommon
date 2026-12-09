@@ -65,3 +65,9 @@ export interface AcquisitionScore {
 export function prefersAcquisition(candidate: AcquisitionScore, incumbent: AcquisitionScore | undefined, discovery: boolean): boolean;
 export interface WarmStartSeed { candidateKey: string; probeWallMs: number }
 export function selectWarmStart<T, S extends WarmStartSeed>(seeds: readonly S[], eligible: ReadonlyMap<string, T>, availableMs: (point: T) => number, admit: (seed: S) => boolean): {point: T; expectedProbeMs: number} | undefined;
+
+export type GaussianMarginal = {mean: number; sd: number};
+export type GaussianInterval = {lower?: number; upper?: number};
+export function gaussianRectangleProbability(channels: readonly GaussianMarginal[], bounds: readonly GaussianInterval[]): number;
+export function gaussianNoveltyUpper(channels: readonly GaussianMarginal[], feasible: readonly GaussianInterval[], covered: readonly (readonly GaussianInterval[])[]): number;
+export function binaryDecisionEntropy(probability: number): number;
