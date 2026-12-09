@@ -27,12 +27,14 @@ mkdir "$tmp/artifacts" "$tmp/js" "$tmp/python"
 
 python -m pip wheel --no-build-isolation --no-deps --no-index "$root/packages/run-provenance" --wheel-dir "$tmp/artifacts"
 python -m pip wheel --no-build-isolation --no-deps --no-index "$root/packages/ml-experiments" --wheel-dir "$tmp/artifacts"
+python -m pip wheel --no-build-isolation --no-deps --no-index "$root/packages/optimization" --wheel-dir "$tmp/artifacts"
 python -m pip wheel --no-build-isolation --no-deps --no-index "$root/packages/certified-arithmetic" --wheel-dir "$tmp/artifacts"
 python -m pip install --no-deps --no-index --target "$tmp/python" "$tmp/artifacts"/*.whl
 (
   cd "$tmp"
   PYTHONPATH="$tmp/python" python -m unittest discover -s "$root/packages/run-provenance/tests" -v
   PYTHONPATH="$tmp/python" python -m unittest discover -s "$root/packages/ml-experiments/tests" -v
+  PYTHONPATH="$tmp/python" python -m unittest discover -s "$root/packages/optimization/python-tests" -v
   PYTHONPATH="$tmp/python" python -m unittest discover -s "$root/packages/certified-arithmetic/tests" -v
 )
 

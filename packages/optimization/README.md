@@ -16,7 +16,7 @@ console.log(isOptimizationSearchComplete(decision)); // false
 
 Only use economic estimates in commensurate caller-defined utility units. A calibrated gap bound must cover all remaining eligible candidates and use the same objective units as its tolerance. The policy does not calibrate the bound. A finite catalogue is exhausted only when all coordinates have resolved evidence, including verified infeasibility; transient failures remain unresolved. Exhaustion is not a global optimum certificate outside the catalogue. Search completion and optimality certification are separate. Unknown-cost probes remain eligible when time remains.
 
-Run `npm test` in this directory. The root packaging script tests, packs and verifies the installed artifact offline. Consumers must pin an admitted package artifact; no registry publication is configured. This package includes Gaussian acquisition and censoring primitives and a two-objective normalized Pareto gap. It also includes Gaussian surrogate fitting and incremental covariance factorization. It also includes hierarchical acquisition ranking and ordered warm-start admission. It does not implement a complete domain-specific proposal loop, continuous-space search or Python binding. These require measured reuse and consumer integration; retain native numerical solvers and experiment libraries rather than reimplementing them.
+Run `npm test` in this directory. The root packaging script tests, packs and verifies the installed artifact offline. Consumers must pin an admitted package artifact; no registry publication is configured. This package includes Gaussian acquisition and censoring primitives and a two-objective normalized Pareto gap. It also includes Gaussian surrogate fitting and incremental covariance factorization. It also includes hierarchical acquisition ranking and ordered warm-start admission. It does not implement a complete domain-specific proposal loop, continuous-space search. Python access is provided through the batch transport below. These require measured reuse and consumer integration; retain native numerical solvers and experiment libraries rather than reimplementing them.
 
 The extracted implementation and its adaptations are distributed under the included MIT notice; this does not select a distribution license for the other packages.
 
@@ -39,3 +39,21 @@ Use `logCostAwareImprovement` to compare optimistic gain weighted by nominal fea
 ## Posterior decision information
 
 `gaussianRectangleProbability` integrates an independent Gaussian marginal model over caller-defined intervals. `gaussianNoveltyUpper` estimates an upper bound on feasible novelty by subtracting the largest single-incumbent rectangle coverage; it does not integrate the full union or model inter-channel correlation. `binaryDecisionEntropy` gives Bernoulli entropy in nats. Applying entropy to an approximate novelty probability and dividing by expected evaluation cost is an acquisition heuristic, not a calibrated information-gain or convergence certificate. The consumer owns clipping, bounds, priors, and evaluation costs.
+
+## Python consumers
+
+Build the Python wheel from this same package directory using the root packaging procedure. The wheel bundles the canonical `index.js` from the pinned checkout, together with a small JSON transport; it has no separate numerical implementation. Python 3.10+ and an independently admitted Node.js runtime (CI uses Node 24) are required. Use a single batch per proposal round to amortize subprocess startup; this is not an in-process GPU or low-latency solver. The Python adapter has its own version; the bundled npm package's version is recorded in its packaged package.json. Retain the wheel's source revision and digest with the experiment protocol.
+
+```python
+from fluxcommon_optimization import invoke_batch
+
+result = invoke_batch([
+    {"operation": "boundedExpectedImprovement", "args": [.9, .9, .1, 1]},
+    {"operation": "decideOptimizationStopping", "args": [{
+        "catalogueSize": 10, "resolvedCount": 4,
+        "searchTimedOut": False, "noProbeFitsRemainingBudget": False,
+    }]},
+], timeout_seconds=10)
+```
+
+The explicit operation allowlist covers pure stopping, Gaussian acquisition, novelty, Pareto and grouped-slope functions. `fitGaussian` additionally accepts one object with `observations` (value and optional censored:true), `trainingMean`, `trainingCovariance` (n by n), `predictionMean`, `predictionCovariance` (m by n), `predictionVariance` (m diagonals) and positive `noiseVariance`. It calls the same censored-Gaussian fitter; the Python evaluator supplies the covariance and prior. It returns log likelihood and predictive marginals. Inputs must be JSON-compatible finite values; omit optional arguments or unbounded interval endpoints. Output infinities are restored to Python floats; undefined becomes None. Runtime and numerical errors propagate. Existing native solvers remain appropriate for tasks outside these shared policies.
