@@ -75,3 +75,5 @@ Use `propose_feasible_catalogue` or `search_feasible_catalogue` when evaluations
 ## Bayesian terminal utility
 
 `uncoveredParetoBoxes` partitions normalized nondominated utility space exactly. `expectedParetoGain` integrates the independent Gaussian posterior over the disjoint boxes using analytic clipped linear/exponential moments. `bayesianProbeValue` compares each measurement's expected terminal gain with its own cost, in identical utility units. Maximizing this net value against zero implements a one-step Bayes stopping policy when only observed candidates can be terminal actions. It is not a multi-step optimal stopping certificate or a calibrated global optimum. Consumers own objective transforms, valuation and final qualification.
+
+`prepareParetoGain` compiles a fixed frontier into interval indices so repeated intervals are integrated only once per candidate. Reuse the returned evaluator for successive independent-marginal forecasts until the measured frontier changes. This preserves the exact box decomposition and sum order.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { uncoveredParetoBoxes, gaussianAxisIntegral, expectedParetoGain, bayesianProbeValue } from './index.js';
+import { uncoveredParetoBoxes, gaussianAxisIntegral, expectedParetoGain, prepareParetoGain, bayesianProbeValue } from './index.js';
 test('union complement has no double counting', () => {
   const boxes = uncoveredParetoBoxes([[.8,.3],[.4,.7]],2);
   const x = [{mean:1,sd:0,transform:'identity'},{mean:1,sd:0,transform:'identity'}];
@@ -23,4 +23,18 @@ test('cost and gain are paired, not extrema from different probes', () => {
   assert.ok(bayesianProbeValue(100,101)<0);
   assert.ok(bayesianProbeValue(1,2)<0);
   assert.ok(bayesianProbeValue(10,2)>0);
+});
+
+test('compiled Pareto integration matches the original direct box sum across repeated evaluations', () => {
+  const boxes = uncoveredParetoBoxes([[.3,.8,.7,.9],[.6,.7,.8,.8],[.7,.5,.9,.4]],4);
+  const evaluate = prepareParetoGain(boxes,4);
+  for(const mean of [-.3,0,.3,.9]) {
+    const channels = [
+      {mean,sd:.4,transform:'survival'}, {mean:.9,sd:.07,transform:'identity'},
+      {mean:.85,sd:.12,transform:'identity'}, {mean:.2,sd:.3,transform:'inverse-exp'},
+    ];
+    const direct = boxes.reduce((sum,box)=>sum+channels.reduce((v,c,i)=>
+      v*gaussianAxisIntegral(c.mean,c.sd,c.transform,box.lower[i],box.upper[i]),1),0);
+    assert.equal(evaluate(channels),direct);
+  }
 });

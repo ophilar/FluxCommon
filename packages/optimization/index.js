@@ -414,16 +414,48 @@ export function gaussianAxisIntegral(mean, sd, transform, lower, upper) {
  * posteriors. Integrals are products over disjoint uncovered rectangles.
  * This is a terminal utility of measured outcomes, not a multi-step KG. */
 export function expectedParetoGain(boxes, channels) {
-  let gain = 0;
-  for (const {lower, upper} of boxes) {
-    let volume = 1;
-    for (let i = 0; i < channels.length && volume > 0; i++) {
-      const {mean, sd, transform} = channels[i];
-      volume *= gaussianAxisIntegral(mean, sd, transform, lower[i], upper[i]);
+  return prepareParetoGain(boxes, channels.length)(channels);
+}
+
+/** Compile the frontier once. Each distinct marginal interval is integrated
+ * at most once per posterior evaluation; preserve the original box sum order. */
+export function prepareParetoGain(boxes, dimensions) {
+  const intervals = Array.from({length: dimensions}, () => []);
+  const indices = intervals.map(() => new Map());
+  const rows = boxes.map(({lower, upper}) => {
+    if (lower.length !== dimensions || upper.length !== dimensions) throw new RangeError('Pareto box dimension mismatch');
+    return lower.map((lo, i) => {
+      const hi = upper[i], key = lo + ':' + hi;
+      let index = indices[i].get(key);
+      if (index === undefined) {
+        index = intervals[i].length;
+        indices[i].set(key, index);
+        intervals[i].push([lo, hi]);
+      }
+      return index;
+    });
+  });
+  const values = intervals.map(axis => new Float64Array(axis.length));
+  return channels => {
+    if (channels.length !== dimensions) throw new RangeError('Posterior dimension mismatch');
+    for (const axis of values) axis.fill(NaN);
+    let gain = 0;
+    for (const row of rows) {
+      let volume = 1;
+      for (let i = 0; i < dimensions && volume > 0; i++) {
+        const index = row[i];
+        let integral = values[i][index];
+        if (Number.isNaN(integral)) {
+          const {mean, sd, transform} = channels[i], [lower, upper] = intervals[i][index];
+          integral = gaussianAxisIntegral(mean, sd, transform, lower, upper);
+          values[i][index] = integral;
+        }
+        volume *= integral;
+      }
+      gain += volume;
     }
-    gain += volume;
-  }
-  return gain;
+    return gain;
+  };
 }
 
 /** One-step Bellman decision: terminal action has incremental value zero;

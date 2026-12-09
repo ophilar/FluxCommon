@@ -82,3 +82,5 @@ export function uncoveredParetoBoxes(points: readonly (readonly number[])[], dim
 export function gaussianAxisIntegral(mean: number, sd: number, transform: GaussianUtilityAxis['transform'], lower: number, upper: number): number;
 export function expectedParetoGain(boxes: readonly ParetoBox[], channels: readonly GaussianUtilityAxis[]): number;
 export function bayesianProbeValue(expectedGain: number, cost: number): number;
+
+export function prepareParetoGain(boxes: readonly ParetoBox[], dimensions: number): (channels: readonly GaussianUtilityAxis[]) => number;
