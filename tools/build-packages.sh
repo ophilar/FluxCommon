@@ -14,9 +14,15 @@ mkdir "$tmp/artifacts" "$tmp/js" "$tmp/python"
   npm pack --pack-destination "$tmp/artifacts"
 )
 (
+  cd "$root/packages/optimization"
+  npm test
+  npm pack --pack-destination "$tmp/artifacts"
+)
+(
   cd "$tmp/js"
   npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock ../artifacts/*.tgz
   node --input-type=module -e 'import {inspectFirebaseIdentity} from "@fluxcommon/firebase-config"; if (inspectFirebaseIdentity({}).missing.length !== 6) process.exit(1);'
+  node --input-type=module -e 'import {decideOptimizationStopping} from "@fluxcommon/optimization"; if (decideOptimizationStopping({catalogueSize: 1, resolvedCount: 1, searchTimedOut: false, noProbeFitsRemainingBudget: false}).reason !== "catalogue-exhausted") process.exit(1);'
 )
 
 python -m pip wheel --no-build-isolation --no-deps --no-index "$root/packages/run-provenance" --wheel-dir "$tmp/artifacts"

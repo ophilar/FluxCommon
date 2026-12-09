@@ -5,6 +5,7 @@ Small shared packages for code that multiple projects use with the same behavior
 - [Firebase client identity](packages/firebase-config/): validates required configuration fields without imposing app policy.
 - [ML experiment contracts](packages/ml-experiments/): dataset partition integrity, comparable evaluation ranking, and runnable native ML study examples.
 - [Certified arithmetic](packages/certified-arithmetic/): bounded serial Arb precision control shared by physical models.
+- [Adaptive optimization policy](packages/optimization/): evidence-aware search stopping and probe dispatch.
 - [Scientific run provenance](packages/run-provenance/): records external process invocations and outcomes without running the solver.
 
 This is a release candidate. No distribution license has been selected. The packaging workflow builds and tests npm and Python artifacts but does not publish to any registry.
