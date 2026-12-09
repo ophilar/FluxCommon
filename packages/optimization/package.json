@@ -1,9 +1,9 @@
 {
   "name": "@fluxcommon/optimization",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Domain-independent adaptive search stopping and dispatch policy",
+  "description": "Domain-independent optimization stopping, Gaussian acquisition and two-objective Pareto primitives",
   "license": "MIT",
   "exports": {
     ".": {

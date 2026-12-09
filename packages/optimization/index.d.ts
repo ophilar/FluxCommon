@@ -32,3 +32,18 @@ export interface OptimizationStoppingDecision {
 export function isOptimizationSearchComplete(decision: OptimizationStoppingDecision): boolean;
 export function decideOptimizationStopping(input: OptimizationStoppingInput): OptimizationStoppingDecision;
 export function dispatchBudgetBlock(remainingMs: number, expectedProbeMs?: number): 'deadline' | 'predicted-no-fit' | undefined;
+
+/** Standard normal probability density and cumulative distribution. */
+export function normalPdf(x: number): number;
+export function normalCdf(x: number): number;
+export function logNormalCdf(z: number): number;
+/** For maximized objectives, supply finite incumbent and upper bound and nonnegative standard deviation. */
+export function boundedExpectedImprovement(incumbent: number, mean: number, sd: number, upper: number): number;
+export function logBoundedExpectedImprovement(incumbent: number, mean: number, sd: number, upper: number): number;
+/** Condition a normal distribution with positive variance on a lower-bound observation. */
+export function lowerBoundGaussianUpdate(mean: number, variance: number, bound: number): {logLikelihood: number; inverseMills: number; reduction: number; mean: number; variance: number};
+export interface ParetoPoint { x: number; y: number }
+/** Two maximized objectives; points must be finite. Returns representative nondominated points. */
+export function paretoEnvelope<T extends ParetoPoint>(points: readonly T[]): T[];
+/** Both objectives normalized to [0,1]; undefined for invalid inputs or absent measured points. */
+export function normalizedParetoGap(points: readonly ParetoPoint[], corners: readonly ParetoPoint[]): {cover: number; hypervolume: number; gap: number} | undefined;
