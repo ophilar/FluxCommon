@@ -36,20 +36,20 @@ def invoke_batch(requests, *, timeout_seconds, node="node"):
     return json.loads(result.stdout, object_hook=_decode)
 
 
-def search_catalogue(catalogue, evaluate, covariance, *, evaluation_budget,
-                     initial_index, timeout_seconds, prior_mean=0.5,
-                     noise_variance=1e-6):
-    """Maximize measured quality in [0,1] over distinct finite coordinates.
+def propose_catalogue(catalogue, observations, covariance, *, evaluation_budget,
+                      initial_index, timeout_seconds, prior_mean=0.5,
+                      noise_variance=1e-6):
+    """Propose one coordinate from ordered, externally retained observations.
 
-    The caller supplies the legal domain, evaluator, covariance and prior.
-    Every successful evaluation consumes one slot; evaluator errors propagate.
-    Only measured results establish the incumbent; no calibrated certificate
-    is implied by the surrogate. Catalogue order breaks exact score ties.
+    No evaluation, storage or model promotion is performed. The caller owns
+    the protocol identity and verifies every retained measurement before reuse.
+    The budget counts total completed measurements, including prior history.
     """
     from math import isfinite
 
     candidates = tuple(catalogue)
-    if not candidates or len(set(candidates)) != len(candidates):
+    domain = set(candidates)
+    if not candidates or len(domain) != len(candidates):
         raise ValueError("Require a nonempty catalogue of distinct hashable coordinates")
     if type(evaluation_budget) is not int or evaluation_budget < 1:
         raise ValueError("evaluation_budget must be a positive integer")
@@ -57,9 +57,16 @@ def search_catalogue(catalogue, evaluate, covariance, *, evaluation_budget,
         raise ValueError("initial_index outside catalogue")
     if not isfinite(prior_mean) or not isfinite(noise_variance) or noise_variance <= 0:
         raise ValueError("Invalid Gaussian prior")
-    remaining = list(candidates)
-    trials = []
-    chosen = remaining[initial_index]
+    trials = [(coordinate, float(score)) for coordinate, score in observations]
+    training = [coordinate for coordinate, _ in trials]
+    if len(set(training)) != len(training) or not set(training) <= domain:
+        raise ValueError("Observed coordinates must be distinct members of the catalogue")
+    if any(not isfinite(score) or not 0 <= score <= 1 for _, score in trials):
+        raise ValueError("Measured quality must be finite and normalized to [0,1]")
+    if len(trials) > evaluation_budget:
+        raise ValueError("Retained measurements exceed evaluation budget")
+    seen = set(training)
+    remaining = [coordinate for coordinate in candidates if coordinate not in seen]
 
     def request(operation, *args):
         return {"operation": operation, "args": list(args)}
@@ -67,34 +74,53 @@ def search_catalogue(catalogue, evaluate, covariance, *, evaluation_budget,
     def invoke(*requests):
         return invoke_batch(requests, timeout_seconds=timeout_seconds)
 
+    decision, = invoke(request("decideOptimizationStopping", {
+        "catalogueSize": len(candidates), "resolvedCount": len(trials),
+        "searchTimedOut": False,
+        "noProbeFitsRemainingBudget": bool(remaining and len(trials) >= evaluation_budget),
+    }))
+    if decision["shouldStop"]:
+        return {"coordinate": None, "stopping": decision}
+    if not trials:
+        return {"coordinate": candidates[initial_index], "stopping": decision}
+
+    fit, = invoke(request("fitGaussian", {
+        "observations": [{"value": value} for _, value in trials],
+        "trainingMean": [prior_mean] * len(training),
+        "trainingCovariance": [[covariance(a,b) for b in training] for a in training],
+        "predictionMean": [prior_mean] * len(remaining),
+        "predictionCovariance": [[covariance(a,b) for b in training] for a in remaining],
+        "predictionVariance": [covariance(a,a) for a in remaining],
+        "noiseVariance": noise_variance,
+    }))
+    incumbent = max(value for _, value in trials)
+    scores = invoke(*[
+        request("boundedExpectedImprovement", incumbent, p["mean"], p["sd"], 1)
+        for p in fit["predictions"]
+    ])
+    chosen = remaining[max(range(len(remaining)), key=scores.__getitem__)]
+    return {"coordinate": chosen, "stopping": decision}
+
+
+def search_catalogue(catalogue, evaluate, covariance, *, evaluation_budget,
+                     initial_index, timeout_seconds, prior_mean=0.5,
+                     noise_variance=1e-6):
+    """Run the same proposal policy with a synchronous caller-owned evaluator.
+
+    Every successful evaluation consumes one slot. Errors propagate; only
+    measured results establish the incumbent. Catalogue order breaks ties.
+    """
+    candidates = tuple(catalogue)
+    trials = []
     while True:
-        score = float(evaluate(chosen))
-        if not isfinite(score) or not 0 <= score <= 1:
-            raise ValueError("Measured quality must be finite and normalized to [0,1]")
-        trials.append((chosen, score))
-        remaining.remove(chosen)
-        decision, = invoke(request("decideOptimizationStopping", {
-            "catalogueSize": len(candidates), "resolvedCount": len(trials),
-            "searchTimedOut": False,
-            "noProbeFitsRemainingBudget": bool(remaining and len(trials) >= evaluation_budget),
-        }))
+        proposal = propose_catalogue(candidates, trials, covariance,
+            evaluation_budget=evaluation_budget, initial_index=initial_index,
+            timeout_seconds=timeout_seconds, prior_mean=prior_mean,
+            noise_variance=noise_variance)
+        decision = proposal["stopping"]
         if decision["shouldStop"]:
             break
-        training = [model for model, _ in trials]
-        fit, = invoke(request("fitGaussian", {
-            "observations": [{"value": value} for _, value in trials],
-            "trainingMean": [prior_mean] * len(training),
-            "trainingCovariance": [[covariance(a,b) for b in training] for a in training],
-            "predictionMean": [prior_mean] * len(remaining),
-            "predictionCovariance": [[covariance(a,b) for b in training] for a in remaining],
-            "predictionVariance": [covariance(a,a) for a in remaining],
-            "noiseVariance": noise_variance,
-        }))
-        incumbent = max(value for _, value in trials)
-        scores = invoke(*[
-            request("boundedExpectedImprovement", incumbent, p["mean"], p["sd"], 1)
-            for p in fit["predictions"]
-        ])
-        chosen = remaining[max(range(len(remaining)), key=scores.__getitem__)]
+        chosen = proposal["coordinate"]
+        trials.append((chosen, float(evaluate(chosen))))
     best, score = max(trials, key=lambda row: row[1])
     return {"coordinate": best, "quality": score, "trials": trials, "stopping": decision}
