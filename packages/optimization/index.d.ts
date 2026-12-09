@@ -75,3 +75,10 @@ export function gaussianNoveltyUpper(channels: readonly GaussianMarginal[], feas
 export function binaryDecisionEntropy(probability: number): number;
 
 export function paretoCoverGap(frontier: readonly ParetoPoint[], corner: ParetoPoint): number;
+
+export type ParetoBox = {lower: number[]; upper: number[]};
+export type GaussianUtilityAxis = {mean: number; sd: number; transform: 'identity'|'survival'|'inverse-exp'};
+export function uncoveredParetoBoxes(points: readonly (readonly number[])[], dimensions: number): ParetoBox[];
+export function gaussianAxisIntegral(mean: number, sd: number, transform: GaussianUtilityAxis['transform'], lower: number, upper: number): number;
+export function expectedParetoGain(boxes: readonly ParetoBox[], channels: readonly GaussianUtilityAxis[]): number;
+export function bayesianProbeValue(expectedGain: number, cost: number): number;

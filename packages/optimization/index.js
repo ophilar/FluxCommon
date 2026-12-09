@@ -350,3 +350,86 @@ export function binaryDecisionEntropy(probability) {
   return probability === 0 || probability === 1 ? 0 :
     -probability * Math.log(probability) - (1 - probability) * Math.log1p(-probability);
 }
+
+/** Disjoint boxes in the unit cube not dominated by the measured frontier.
+ * All axes are maximized; boundaries have zero volume. */
+export function uncoveredParetoBoxes(points, dimensions) {
+  let boxes = [{ lower: Array(dimensions).fill(0), upper: Array(dimensions).fill(1) }];
+  for (const point of points) {
+    if (point.length !== dimensions || point.some(x => !Number.isFinite(x) || x < 0 || x > 1))
+      throw new RangeError('Invalid normalized Pareto point');
+    const next = [];
+    for (const box of boxes) {
+      const cut = box.upper.map((u, i) => Math.min(u, point[i]));
+      if (cut.some((u, i) => u <= box.lower[i])) { next.push(box); continue; }
+      const upper = [...box.upper];
+      for (let i = 0; i < dimensions; i++) {
+        if (cut[i] < upper[i]) {
+          const lower = [...box.lower]; lower[i] = cut[i];
+          next.push({ lower, upper: [...upper] });
+        }
+        upper[i] = cut[i];
+      }
+    }
+    boxes = next;
+  }
+  return boxes;
+}
+
+/** Expected clipped axis integral for X ~ N(mean, sd²).
+ * identity: clamp(X,0,1); survival: clamp(1-exp(X),0,1);
+ * inverse-exp: clamp(exp(-X),0,1). */
+export function gaussianAxisIntegral(mean, sd, transform, lower, upper) {
+  if (upper <= lower) return 0;
+  const clip = x => Math.max(0, Math.min(1, x));
+  if (sd < Number.EPSILON) {
+    const x = transform === 'identity' ? mean : transform === 'survival' ? 1 - Math.exp(mean) : Math.exp(-mean);
+    return Math.max(0, Math.min(upper, clip(x)) - lower);
+  }
+  if (transform === 'identity') return Math.min(upper-lower, boundedExpectedImprovement(lower, mean, sd, upper));
+  // Integral of P(Y > t) dt. For the two decreasing exponential transforms,
+  // truncated lognormal moments supply an analytic antiderivative.
+  const primitive = t => {
+    if (t === 0) return 0;
+    const threshold = transform === 'survival' ? Math.log1p(-t) : -Math.log(t);
+    const z = (threshold - mean) / sd;
+    const k = transform === 'survival' ? 1 : -1;
+    const logMoment = k * mean + sd ** 2 / 2;
+    if (transform === 'survival') {
+      // E[min(t, max(0,1-exp(X)))]
+      const p = Math.exp(logNormalCdf(-mean / sd));
+      const a = Math.exp(logNormalCdf(z));
+      const upperMoment = Math.exp(logMoment + logNormalCdf((-mean - sd ** 2) / sd));
+      const lowerMoment = Math.exp(logMoment + logNormalCdf(z - sd));
+      return p - (1-t)*a - upperMoment + lowerMoment;
+    }
+    // E[min(t, min(1, exp(-X)))]
+    return t * Math.exp(logNormalCdf(z)) +
+      Math.exp(logMoment + logNormalCdf(-z - sd));
+  };
+  return Math.max(0, Math.min(upper-lower, primitive(upper) - primitive(lower)));
+}
+
+/** Exact one-step expected hypervolume improvement under independent marginal
+ * posteriors. Integrals are products over disjoint uncovered rectangles.
+ * This is a terminal utility of measured outcomes, not a multi-step KG. */
+export function expectedParetoGain(boxes, channels) {
+  let gain = 0;
+  for (const {lower, upper} of boxes) {
+    let volume = 1;
+    for (let i = 0; i < channels.length && volume > 0; i++) {
+      const {mean, sd, transform} = channels[i];
+      volume *= gaussianAxisIntegral(mean, sd, transform, lower[i], upper[i]);
+    }
+    gain += volume;
+  }
+  return gain;
+}
+
+/** One-step Bellman decision: terminal action has incremental value zero;
+ * each possible measurement has expected terminal gain minus its own cost. */
+export function bayesianProbeValue(expectedGain, cost) {
+  if (!Number.isFinite(expectedGain) || expectedGain < 0 || !Number.isFinite(cost) || cost < 0)
+    throw new RangeError('Invalid Bayesian decision utility');
+  return expectedGain - cost;
+}
