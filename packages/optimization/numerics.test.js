@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {boundedExpectedImprovement, logBoundedExpectedImprovement, logNormalCdf, lowerBoundGaussianUpdate, paretoEnvelope, normalizedParetoGap} from './index.js';
+import {boundedExpectedImprovement, logBoundedExpectedImprovement, logNormalCdf, lowerBoundGaussianUpdate, paretoEnvelope, normalizedParetoGap, paretoCoverGap} from './index.js';
 const close = (actual, expected, tolerance = 1e-6) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`);
 test('bounded expected improvement preserves OS normalized results and arbitrary upper bound', () => {
   close(boundedExpectedImprovement(.9,.95,0,1),.05);
@@ -32,4 +32,11 @@ test('gap captures a missed joint tradeoff even if each axis independently reach
   assert.deepEqual(normalizedParetoGap(points,[]),{cover:0,hypervolume:0,gap:0});
   assert.equal(normalizedParetoGap([],points),undefined);
   assert.equal(normalizedParetoGap(points,[{x:NaN,y:1}]),undefined);
+});
+
+test('single-corner cover agrees with full normalized gap cover', () => {
+  const points = [{x:1,y:0},{x:0,y:1}];
+  const corner = {x:.5,y:.5};
+  assert.equal(paretoCoverGap(points,corner),normalizedParetoGap(points,[corner]).cover);
+  assert.equal(paretoCoverGap(points,{x:.5,y:0}),0);
 });

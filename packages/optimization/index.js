@@ -137,7 +137,8 @@ function paretoHypervolume(frontier) {
     (row.y - (frontier[i + 1]?.y ?? 0)), 0)
 }
 
-function paretoCoverGap(frontier, corner) {
+/** Additive cover gap from one optimistic corner to a measured frontier. */
+export function paretoCoverGap(frontier, corner) {
   let gap = Infinity
   for (const point of frontier) gap = Math.min(gap, Math.max(0, corner.x - point.x, corner.y - point.y))
   return gap

@@ -71,3 +71,5 @@ export type GaussianInterval = {lower?: number; upper?: number};
 export function gaussianRectangleProbability(channels: readonly GaussianMarginal[], bounds: readonly GaussianInterval[]): number;
 export function gaussianNoveltyUpper(channels: readonly GaussianMarginal[], feasible: readonly GaussianInterval[], covered: readonly (readonly GaussianInterval[])[]): number;
 export function binaryDecisionEntropy(probability: number): number;
+
+export function paretoCoverGap(frontier: readonly ParetoPoint[], corner: ParetoPoint): number;
