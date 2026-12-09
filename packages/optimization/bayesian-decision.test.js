@@ -38,3 +38,19 @@ test('compiled Pareto integration matches the original direct box sum across rep
     assert.equal(evaluate(channels),direct);
   }
 });
+
+test('compiled evaluator invalidates only changed marginals and handles deterministic endpoints', () => {
+  const boxes=uncoveredParetoBoxes([[.4,.9,.9,.8],[.8,.6,.7,.5]],4);
+  const evaluate=prepareParetoGain(boxes,4);
+  const channels=[{mean:-.5,sd:.4,transform:'survival'},{mean:.96,sd:.01,transform:'identity'},
+    {mean:.98,sd:0,transform:'identity'},{mean:.3,sd:.5,transform:'inverse-exp'}];
+  const original=evaluate(channels);
+  assert.equal(evaluate(channels),original);
+  channels[0].mean=-1;
+  const direct=boxes.reduce((sum,box)=>sum+channels.reduce((v,c,i)=>
+      v*gaussianAxisIntegral(c.mean,c.sd,c.transform,box.lower[i],box.upper[i]),1),0);
+  assert.equal(evaluate(channels),direct);
+  assert.ok(direct>original);
+  channels[0].mean=-.5;
+  assert.equal(evaluate(channels),original);
+});

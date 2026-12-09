@@ -376,38 +376,43 @@ export function uncoveredParetoBoxes(points, dimensions) {
   return boxes;
 }
 
+/** Shared endpoint moment evaluator. Identity uses a decreasing primitive;
+ * exponential axes use increasing truncated-lognormal primitives. */
+function gaussianAxisPrimitive(mean, sd, transform) {
+  if (sd < Number.EPSILON) {
+    const x = transform === 'identity' ? mean : transform === 'survival' ? 1 - Math.exp(mean) : Math.exp(-mean);
+    const clipped = Math.max(0, Math.min(1, x));
+    return t => transform === 'identity' ? Math.max(0, clipped - t) : Math.min(t, clipped);
+  }
+  if (transform === 'identity') return t => improvementAt(t, mean, sd);
+  const k = transform === 'survival' ? 1 : -1;
+  const logMoment = k * mean + sd ** 2 / 2;
+  if (transform === 'survival') {
+    const p = Math.exp(logNormalCdf(-mean / sd));
+    const upperMoment = Math.exp(logMoment + logNormalCdf((-mean - sd ** 2) / sd));
+    return t => {
+      if (t === 0) return 0;
+      const z = (Math.log1p(-t) - mean) / sd;
+      const a = Math.exp(logNormalCdf(z));
+      const lowerMoment = Math.exp(logMoment + logNormalCdf(z - sd));
+      return p - (1-t)*a - upperMoment + lowerMoment;
+    };
+  }
+  return t => {
+    if (t === 0) return 0;
+    const z = (-Math.log(t) - mean) / sd;
+    return t * Math.exp(logNormalCdf(z)) + Math.exp(logMoment + logNormalCdf(-z - sd));
+  };
+}
+
 /** Expected clipped axis integral for X ~ N(mean, sd²).
  * identity: clamp(X,0,1); survival: clamp(1-exp(X),0,1);
  * inverse-exp: clamp(exp(-X),0,1). */
 export function gaussianAxisIntegral(mean, sd, transform, lower, upper) {
   if (upper <= lower) return 0;
-  const clip = x => Math.max(0, Math.min(1, x));
-  if (sd < Number.EPSILON) {
-    const x = transform === 'identity' ? mean : transform === 'survival' ? 1 - Math.exp(mean) : Math.exp(-mean);
-    return Math.max(0, Math.min(upper, clip(x)) - lower);
-  }
-  if (transform === 'identity') return Math.min(upper-lower, boundedExpectedImprovement(lower, mean, sd, upper));
-  // Integral of P(Y > t) dt. For the two decreasing exponential transforms,
-  // truncated lognormal moments supply an analytic antiderivative.
-  const primitive = t => {
-    if (t === 0) return 0;
-    const threshold = transform === 'survival' ? Math.log1p(-t) : -Math.log(t);
-    const z = (threshold - mean) / sd;
-    const k = transform === 'survival' ? 1 : -1;
-    const logMoment = k * mean + sd ** 2 / 2;
-    if (transform === 'survival') {
-      // E[min(t, max(0,1-exp(X)))]
-      const p = Math.exp(logNormalCdf(-mean / sd));
-      const a = Math.exp(logNormalCdf(z));
-      const upperMoment = Math.exp(logMoment + logNormalCdf((-mean - sd ** 2) / sd));
-      const lowerMoment = Math.exp(logMoment + logNormalCdf(z - sd));
-      return p - (1-t)*a - upperMoment + lowerMoment;
-    }
-    // E[min(t, min(1, exp(-X)))]
-    return t * Math.exp(logNormalCdf(z)) +
-      Math.exp(logMoment + logNormalCdf(-z - sd));
-  };
-  return Math.max(0, Math.min(upper-lower, primitive(upper) - primitive(lower)));
+  const primitive = gaussianAxisPrimitive(mean, sd, transform);
+  const a = primitive(lower), b = primitive(upper);
+  return Math.max(0, Math.min(upper-lower, transform === 'identity' ? a-b : b-a));
 }
 
 /** Exact one-step expected hypervolume improvement under independent marginal
@@ -420,8 +425,19 @@ export function expectedParetoGain(boxes, channels) {
 /** Compile the frontier once. Each distinct marginal interval is integrated
  * at most once per posterior evaluation; preserve the original box sum order. */
 export function prepareParetoGain(boxes, dimensions) {
-  const intervals = Array.from({length: dimensions}, () => []);
-  const indices = intervals.map(() => new Map());
+  const endpoints = Array.from({length: dimensions}, () => []);
+  const endpointIndices = endpoints.map(() => new Map());
+  const intervals = endpoints.map(() => []);
+  const indices = endpoints.map(() => new Map());
+  const endpoint = (i, value) => {
+    let index = endpointIndices[i].get(value);
+    if (index === undefined) {
+      index = endpoints[i].length;
+      endpoints[i].push(value);
+      endpointIndices[i].set(value, index);
+    }
+    return index;
+  };
   const rows = boxes.map(({lower, upper}) => {
     if (lower.length !== dimensions || upper.length !== dimensions) throw new RangeError('Pareto box dimension mismatch');
     return lower.map((lo, i) => {
@@ -430,15 +446,28 @@ export function prepareParetoGain(boxes, dimensions) {
       if (index === undefined) {
         index = intervals[i].length;
         indices[i].set(key, index);
-        intervals[i].push([lo, hi]);
+        intervals[i].push([endpoint(i,lo), endpoint(i,hi), Math.max(0,hi-lo)]);
       }
       return index;
     });
   });
   const values = intervals.map(axis => new Float64Array(axis.length));
+  const moments = endpoints.map(axis => new Float64Array(axis.length));
+  // Retain one exact marginal per axis across successive evaluations. Many
+  // catalogue coordinates share identical predictions; no quantization.
+  const previous = Array(dimensions).fill(undefined);
+  const primitives = Array(dimensions);
   return channels => {
     if (channels.length !== dimensions) throw new RangeError('Posterior dimension mismatch');
-    for (const axis of values) axis.fill(NaN);
+    for (let i = 0; i < dimensions; i++) {
+      const {mean, sd, transform} = channels[i], old = previous[i];
+      if (!old || mean !== old.mean || sd !== old.sd || transform !== old.transform) {
+        previous[i] = {mean,sd,transform};
+        primitives[i] = gaussianAxisPrimitive(mean,sd,transform);
+        values[i].fill(NaN);
+        moments[i].fill(NaN);
+      }
+    }
     let gain = 0;
     for (const row of rows) {
       let volume = 1;
@@ -446,8 +475,11 @@ export function prepareParetoGain(boxes, dimensions) {
         const index = row[i];
         let integral = values[i][index];
         if (Number.isNaN(integral)) {
-          const {mean, sd, transform} = channels[i], [lower, upper] = intervals[i][index];
-          integral = gaussianAxisIntegral(mean, sd, transform, lower, upper);
+          const [a,b,width] = intervals[i][index];
+          if (Number.isNaN(moments[i][a])) moments[i][a] = primitives[i](endpoints[i][a]);
+          if (Number.isNaN(moments[i][b])) moments[i][b] = primitives[i](endpoints[i][b]);
+          const delta = channels[i].transform === 'identity' ? moments[i][a]-moments[i][b] : moments[i][b]-moments[i][a];
+          integral = Math.max(0,Math.min(width,delta));
           values[i][index] = integral;
         }
         volume *= integral;
