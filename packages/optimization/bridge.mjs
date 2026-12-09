@@ -41,7 +41,7 @@ const operations = new Map([
     'boundedExpectedImprovement','logBoundedExpectedImprovement','logNormalCdf',
     'lowerBoundGaussianUpdate','paretoEnvelope','normalizedParetoGap','paretoCoverGap',
     'softWithinGroupSlope','logCostAwareImprovement','gaussianRectangleProbability',
-    'gaussianNoveltyUpper','binaryDecisionEntropy'].map(name=>[name,shared[name]]),
+    'gaussianNoveltyUpper','gaussianRectangleLogProbability','binaryDecisionEntropy'].map(name=>[name,shared[name]]),
   ['fitGaussian',fitGaussian],
 ]);
 function encode(key,value) {

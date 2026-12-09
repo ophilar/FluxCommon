@@ -68,6 +68,8 @@ export function selectWarmStart<T, S extends WarmStartSeed>(seeds: readonly S[],
 
 export type GaussianMarginal = {mean: number; sd: number};
 export type GaussianInterval = {lower?: number; upper?: number};
+/** Log nominal feasibility probability under independent Gaussian marginals. */
+export function gaussianRectangleLogProbability(channels: readonly GaussianMarginal[], bounds: readonly GaussianInterval[]): number;
 export function gaussianRectangleProbability(channels: readonly GaussianMarginal[], bounds: readonly GaussianInterval[]): number;
 export function gaussianNoveltyUpper(channels: readonly GaussianMarginal[], feasible: readonly GaussianInterval[], covered: readonly (readonly GaussianInterval[])[]): number;
 export function binaryDecisionEntropy(probability: number): number;

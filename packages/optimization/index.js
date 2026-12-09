@@ -297,26 +297,31 @@ export function selectWarmStart(seeds, eligible, availableMs, admit) {
 
 /** Independent Gaussian posterior probability of a rectangular event. Bounds
  * are inclusive; undefined endpoints denote unbounded directions. */
-export function gaussianRectangleProbability(channels, bounds) {
+export function gaussianRectangleLogProbability(channels, bounds) {
   if (channels.length !== bounds.length) throw new RangeError('Channel and bound dimensions differ');
-  let probability = 1;
+  let logProbability = 0;
   for (let i = 0; i < channels.length; i++) {
     const {mean, sd} = channels[i];
     const {lower = -Infinity, upper = Infinity} = bounds[i];
-    if (!Number.isFinite(mean) || !Number.isFinite(sd) || sd < 0 || Number.isNaN(lower) || Number.isNaN(upper))
+    if (!Number.isFinite(mean) || !Number.isFinite(sd) || sd < 0 ||
+        typeof lower !== 'number' || typeof upper !== 'number' || Number.isNaN(lower) || Number.isNaN(upper))
       throw new RangeError('Invalid Gaussian rectangle');
-    if (lower > upper) return 0;
+    if (lower > upper) return -Infinity;
     if (sd < Number.EPSILON) {
-      if (mean < lower || mean > upper) return 0;
+      if (mean < lower || mean > upper) return -Infinity;
       continue;
     }
     const a = (lower - mean) / sd, b = (upper - mean) / sd;
-    // Evaluate positive-tail intervals by symmetry to avoid cancellation.
-    const mass = a > 0 ? Math.exp(logNormalCdf(-a)) - Math.exp(logNormalCdf(-b))
-      : Math.exp(logNormalCdf(b)) - Math.exp(logNormalCdf(a));
-    probability *= Math.max(0, Math.min(1, mass));
+    // Subtract tail masses in log space, using symmetry in the positive tail.
+    const logMass = a > 0 ? logDifference(logNormalCdf(-a), logNormalCdf(-b))
+      : logDifference(logNormalCdf(b), logNormalCdf(a));
+    logProbability += Math.min(0, logMass);
   }
-  return probability;
+  return logProbability;
+}
+
+export function gaussianRectangleProbability(channels, bounds) {
+  return Math.exp(gaussianRectangleLogProbability(channels, bounds));
 }
 
 /** Upper bound on probability of a feasible point not covered by any incumbent
