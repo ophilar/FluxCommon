@@ -176,3 +176,18 @@ An isolated CPU run used the installed wheels from commit `96216699baba1e0aae067
 | 2 | 0.96093 | 0.94423 |
 
 A linear SVM emitted a convergence warning. The chosen fixed prior/kernel underperformed the baseline in all three runs. This small screening comparison is not independent held-out qualification or a GPU result, and the local installed dependency versions are compatibility evidence, not security admission. Retain native grid as the default; investigate proposal calibration on separate tasks before changing the policy. Do not tune on the protected test partition.
+
+### Separate-task prior sensitivity replay
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python packages/ml-experiments/examples/replay_prior_sensitivity.py`. This experiment trains all twelve candidates on each of three separate validation tasks for seeds 0–2, then replays four distinct measured evaluations per policy using only the selected observations. It is an offline sample-efficiency comparison, not a live-training speed benchmark. The protected test sets are untouched. Compare the original unit-variance RBF kernel, a task-level random offset plus smaller coordinate residual (covariance 0.09 + 0.01 times the original RBF), and a uniform random permutation of the remaining grid (not the native Optuna sampler). Both Bayesian policies retain the same 0.5 prior mean and noise variance. All use the same initial coordinate within each paired run.
+
+Measured in the isolated CPU environment using the checksum-verified packaging artifact from commit `7701cf2cdc66444c43f216ec1d729df78e4b0ff7`, Python 3.13.5, Node 22.16.0 and scikit-learn 1.8.0. Mean best validation macro F1 across three seeds per task:
+
+| Task | Random grid | Original RBF | Shared offset |
+| --- | ---: | ---: | ---: |
+| Wine | 0.991440 | 1.000000 | 1.000000 |
+| Breast cancer | 0.987464 | 0.990621 | 0.987399 |
+| Synthetic noisy classification | 0.589357 | 0.589357 | 0.589357 |
+| Overall | 0.856087 | 0.859993 | 0.858919 |
+
+All 108 fitted candidate runs completed without convergence warnings. These nine paired replays do not establish statistical superiority or a new default: the shared-offset prior did not improve the original policy. The earlier digits comparison also favored native grid search. Retain the existing selectable policies and native grid default. Further qualification requires harder, independently specified search tasks and measured expensive evaluations. This run is compatibility and exploratory evidence, not deployment dependency admission or GPU qualification.
