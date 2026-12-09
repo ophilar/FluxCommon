@@ -50,7 +50,7 @@ export function normalizedParetoGap(points: readonly ParetoPoint[], corners: rea
 
 export function softWithinGroupSlope(rows: readonly {family: string; coordinate: number; value: number}[], direction: -1 | 1, contrarySlopePenalty: number): number;
 export interface GaussianPrediction { mean: number; sd: number }
-export interface GaussianFit<T> { logLikelihood: number; predict(point: T): GaussianPrediction }
+export interface GaussianFit<T> { logLikelihood: number; predict(point: T): GaussianPrediction; posteriorCovariance(a: T, b: T): number }
 export function fitCensoredGaussianSteps<T>(rows: readonly (T & {value: number; censored?: true})[], meanAt: (point: T) => number, covariance: (a: T, b: T) => number, noiseVariance: number): Generator<void, GaussianFit<T>, unknown>;
 export interface CovarianceFactor<T> { update(points: readonly T[]): Generator<void, void, unknown>; whiten(values: readonly number[]): number[]; readonly size: number }
 export function createCovarianceFactor<T>(kernel: (a: T, b: T) => number, equal: (a: T, b: T) => boolean, jitter: number): CovarianceFactor<T>;
@@ -84,3 +84,8 @@ export function expectedParetoGain(boxes: readonly ParetoBox[], channels: readon
 export function bayesianProbeValue(expectedGain: number, cost: number): number;
 
 export function prepareParetoGain(boxes: readonly ParetoBox[], dimensions: number): (channels: readonly GaussianUtilityAxis[]) => number;
+
+export function conditionalGaussian(second: GaussianUtilityAxis, first: GaussianUtilityAxis, covariance: number, observation: number, lowerBound?: number): GaussianUtilityAxis;
+export interface ParetoLookaheadAction { axes: readonly GaussianUtilityAxis[]; cost: number }
+export interface ParetoLookaheadValue { oneStep: number; continuation: number; net: number }
+export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, fantasyCount?: number): Generator<void, ParetoLookaheadValue[], unknown>;

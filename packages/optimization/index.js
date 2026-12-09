@@ -215,6 +215,8 @@ export function* fitCensoredGaussianSteps(rows, meanAt, covariance, noiseVarianc
     const w = whiten(point)
     return { mean: meanAt(point) + dot(w, innovations),
       sd: Math.sqrt(Math.max(0, covariance(point, point) - dot(w, w))) }
+  }, posteriorCovariance(a, b) {
+    return covariance(a, b) - dot(whiten(a), whiten(b))
   } }
 }
 
@@ -496,4 +498,98 @@ export function bayesianProbeValue(expectedGain, cost) {
   if (!Number.isFinite(expectedGain) || expectedGain < 0 || !Number.isFinite(cost) || cost < 0)
     throw new RangeError('Invalid Bayesian decision utility');
   return expectedGain - cost;
+}
+
+
+/** Conditional moments for a second Gaussian coordinate given an exact first
+ * latent value or the event first >= lowerBound. A covariance supplied by
+ * the caller must describe the same joint posterior as the marginals. */
+export function conditionalGaussian(second, first, covariance, observation, lowerBound) {
+  const v = first.sd ** 2;
+  if (!(v > 0) || covariance === 0) return second;
+  const correlation = Math.max(-1,Math.min(1,covariance / (first.sd * second.sd || Infinity)));
+  if (lowerBound !== undefined) {
+    const event = lowerBoundGaussianUpdate(first.mean, v, lowerBound);
+    return { ...second, mean: second.mean + correlation * second.sd * event.inverseMills,
+      sd: second.sd * Math.sqrt(Math.max(0,1-correlation ** 2 * event.reduction)) };
+  }
+  return { ...second, mean: second.mean + correlation * second.sd * ((observation-first.mean)/first.sd),
+    sd: second.sd * Math.sqrt(Math.max(0,1-correlation ** 2)) };
+}
+
+function utilityCoordinate(axis, value) {
+  const x = axis.transform === 'identity' ? value : axis.transform === 'survival' ? 1-Math.exp(value) : Math.exp(-value);
+  return Math.max(0, Math.min(1, x));
+}
+
+// Fixed, deterministic antithetic normal quadrature. Halton points
+// use distinct prime bases; pairing eliminates odd marginal moments.
+// The count is a computational resolution, not a quality threshold.
+function normalQuantile(p) {
+  let lo=-9, hi=9;
+  for(let i=0;i<40;i++) {
+    const mid=(lo+hi)/2;
+    if(normalCdf(mid)<p) lo=mid; else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+function normalFantasies(dimensions, count) {
+  if (!Number.isInteger(count) || count<2 || count%2 || dimensions<1 || dimensions>8)
+    throw new RangeError('Require an even quadrature count and 1–8 dimensions');
+  const primes=[2,3,5,7,11,13,17,19], result=[];
+  for(let n=1;n<=count/2;n++) {
+    const z=primes.slice(0,dimensions).map(base=>{
+      let i=n, fraction=1/base, p=0;
+      while(i) { p+=(i%base)*fraction; i=Math.floor(i/base); fraction/=base; }
+      return normalQuantile(p);
+    });
+    result.push(z,z.map(v=>-v));
+  }
+  return result;
+}
+
+/** Two-step receding-horizon Bellman approximation over a caller-selected
+ * finite set. Utility and costs use normalized hypervolume units.
+ * First gain is integrated analytically; only continuation is quadrature.
+ * Rate-axis censoring reveals first rate >= 0 and no other channel, as in
+ * early oversize rejection. Exact latent observation of other clipped
+ * channels is a modeling approximation. Marginal channels are independent,
+ * but correlated coordinates within each channel are conditioned jointly.
+ * Costs and hyperparameters are fixed during a fantasy, and the first
+ * observation is never added to actual evidence. */
+export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasyCount=16) {
+  if (!actions.length) return [];
+  const dimensions=actions[0].axes.length;
+  const fantasies=normalFantasies(dimensions,fantasyCount);
+  const boxes=uncoveredParetoBoxes(frontier,dimensions);
+  const baseGain=prepareParetoGain(boxes,dimensions);
+  const results=[];
+  for(let i=0;i<actions.length;i++) {
+    const first=actions[i];
+    const firstGain=baseGain(first.axes);
+    const oneStep=bayesianProbeValue(firstGain,first.cost);
+    // A second probe cannot add more than the entire missing frontier.
+    const pairs=actions.map((second,j)=>i===j?null:second.axes.map((_,k)=>covariance(i,j,k)));
+    let continuation=0;
+    for(const z of fantasies) {
+      yield;
+      const values=first.axes.map((axis,k)=>axis.mean+axis.sd*z[k]);
+      const censored=first.axes[0].transform==='survival' && values[0]>0;
+      const observed=censored?frontier:[...frontier,first.axes.map((axis,k)=>utilityCoordinate(axis,values[k]))];
+      const evaluate=prepareParetoGain(uncoveredParetoBoxes(observed,dimensions),dimensions);
+      let best=0;
+      for(let j=0;j<actions.length;j++) {
+        if(i===j) continue;
+        const second=actions[j];
+        const axes=second.axes.map((axis,k)=>{
+          if(censored && k!==0) return axis;
+          return conditionalGaussian(axis,first.axes[k],pairs[j][k],values[k],censored?0:undefined);
+        });
+        best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
+      }
+      continuation+=best/fantasies.length;
+    }
+    results.push({oneStep, continuation, net:oneStep+continuation});
+  }
+  return results;
 }
