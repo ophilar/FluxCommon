@@ -255,3 +255,41 @@ export function createCovarianceFactor(kernel, equal, jitter) {
     get size() { return lower.length; },
   };
 }
+
+/** Log expected optimistic improvement per evaluation second.
+ * Inputs are caller-calibrated scores or explicitly nominal forecasts, not certificates.
+ * Undefined cost preserves the original acquisition's unweighted ranking. */
+export function logCostAwareImprovement(gap, logFeasible, logCompletion, probeSeconds) {
+  return gap > 0
+    ? logFeasible + logCompletion + Math.log(gap) - (probeSeconds === undefined ? 0 : Math.log(probeSeconds))
+    : -Infinity;
+}
+
+/** Compare hierarchical acquisition scores in discovery or improvement mode.
+ * Higher tier, probability, gain and coordinate preference are better;
+ * smaller predicted constraint burden and duration are better.
+ * Preserve the first candidate on exact ties. */
+export function prefersAcquisition(candidate, incumbent, discovery) {
+  const {tier, logProbability, logGain, burden, seconds, preference} = candidate;
+  const best = incumbent ?? {tier: -1, logProbability: -Infinity, logGain: -Infinity,
+    burden: Infinity, seconds: Infinity, preference: -Infinity};
+  const better = logGain > best.logGain || logGain === best.logGain &&
+    (burden < best.burden || burden === best.burden &&
+      (seconds < best.seconds || seconds === best.seconds && preference > best.preference));
+  return discovery
+    ? tier > best.tier || tier === best.tier &&
+      (logProbability > best.logProbability || logProbability === best.logProbability && better)
+    : logGain > best.logGain || logGain === best.logGain &&
+      (tier > best.tier || tier === best.tier && better);
+}
+
+/** Select the first ordered warm-start coordinate admitted by the caller's
+ * current legal domain, evidence policy and time budget. Return parameters
+ * and an estimated cost only: a warm start always requires fresh evaluation. */
+export function selectWarmStart(seeds, eligible, availableMs, admit) {
+  for (const seed of seeds) {
+    if (!admit(seed) || !eligible.has(seed.candidateKey)) continue;
+    const point = eligible.get(seed.candidateKey);
+    if (seed.probeWallMs <= availableMs(point)) return {point, expectedProbeMs: seed.probeWallMs};
+  }
+}

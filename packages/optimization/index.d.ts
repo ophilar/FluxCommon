@@ -54,3 +54,14 @@ export interface GaussianFit<T> { logLikelihood: number; predict(point: T): Gaus
 export function fitCensoredGaussianSteps<T>(rows: readonly (T & {value: number; censored?: true})[], meanAt: (point: T) => number, covariance: (a: T, b: T) => number, noiseVariance: number): Generator<void, GaussianFit<T>, unknown>;
 export interface CovarianceFactor<T> { update(points: readonly T[]): Generator<void, void, unknown>; whiten(values: readonly number[]): number[]; readonly size: number }
 export function createCovarianceFactor<T>(kernel: (a: T, b: T) => number, equal: (a: T, b: T) => boolean, jitter: number): CovarianceFactor<T>;
+
+/** Cost must be positive if supplied; log probabilities must be <=0. */
+export function logCostAwareImprovement(gap: number, logFeasible: number, logCompletion: number, probeSeconds?: number): number;
+export interface AcquisitionScore {
+  tier: number; logProbability: number; logGain: number;
+  burden: number; seconds: number; preference: number;
+}
+/** Tier is a nonnegative integer; use -Infinity for zero log-probability and Infinity for unknown cost. */
+export function prefersAcquisition(candidate: AcquisitionScore, incumbent: AcquisitionScore | undefined, discovery: boolean): boolean;
+export interface WarmStartSeed { candidateKey: string; probeWallMs: number }
+export function selectWarmStart<T, S extends WarmStartSeed>(seeds: readonly S[], eligible: ReadonlyMap<string, T>, availableMs: (point: T) => number, admit: (seed: S) => boolean): {point: T; expectedProbeMs: number} | undefined;
