@@ -47,3 +47,10 @@ export interface ParetoPoint { x: number; y: number }
 export function paretoEnvelope<T extends ParetoPoint>(points: readonly T[]): T[];
 /** Both objectives normalized to [0,1]; undefined for invalid inputs or absent measured points. */
 export function normalizedParetoGap(points: readonly ParetoPoint[], corners: readonly ParetoPoint[]): {cover: number; hypervolume: number; gap: number} | undefined;
+
+export function softWithinGroupSlope(rows: readonly {family: string; coordinate: number; value: number}[], direction: -1 | 1, contrarySlopePenalty: number): number;
+export interface GaussianPrediction { mean: number; sd: number }
+export interface GaussianFit<T> { logLikelihood: number; predict(point: T): GaussianPrediction }
+export function fitCensoredGaussianSteps<T>(rows: readonly (T & {value: number; censored?: true})[], meanAt: (point: T) => number, covariance: (a: T, b: T) => number, noiseVariance: number): Generator<void, GaussianFit<T>, unknown>;
+export interface CovarianceFactor<T> { update(points: readonly T[]): Generator<void, void, unknown>; whiten(values: readonly number[]): number[]; readonly size: number }
+export function createCovarianceFactor<T>(kernel: (a: T, b: T) => number, equal: (a: T, b: T) => boolean, jitter: number): CovarianceFactor<T>;

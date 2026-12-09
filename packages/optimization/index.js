@@ -155,3 +155,103 @@ export function normalizedParetoGap(points, corners) {
     paretoHypervolume(measured));
   return {cover, hypervolume, gap: Math.max(cover, hypervolume)};
 }
+
+function dot(a, b) {
+  return a.reduce((sum, x, i) => sum + x * b[i], 0)
+}
+
+export function softWithinGroupSlope(rows, direction, contrarySlopePenalty) {
+  const groups = new Map()
+  for (const { family, coordinate: x, value: y } of rows) {
+    const group = groups.get(family) ?? { count: 0, x: 0, y: 0, xx: 0, xy: 0 }
+    group.count++; group.x += x; group.y += y; group.xx += x * x; group.xy += x * y
+    groups.set(family, group)
+  }
+  let xx = 0, xy = 0
+  for (const group of groups.values()) {
+    xx += group.xx - group.x ** 2 / group.count
+    xy += group.xy - group.x * group.y / group.count
+  }
+  if (xx <= Number.EPSILON) return 0
+  // Minimize within-family squared error plus (wrong-direction slope)_+² times the caller's penalty.
+  // Normalize the axis first, so the ridge has a consistent meaning.
+  return xy / (xx + (direction * xy < 0 ? contrarySlopePenalty : 0))
+}
+
+/** Sequential Gaussian conditioning with exact and lower-censored sites.
+ * The caller supplies mean, covariance and positive observation noise variance. */
+export function* fitCensoredGaussianSteps(rows, meanAt, covariance, noiseVariance) {
+  const accepted = [], factor = [], innovations = []
+  const whiten = (point) => {
+    const result = []
+    for (let i = 0; i < accepted.length; i++) {
+      let value = covariance(point, accepted[i])
+      for (let j = 0; j < i; j++) value -= factor[i][j] * result[j]
+      result.push(value / factor[i][i])
+    }
+    return result
+  }
+  let logLikelihood = 0
+  for (const row of rows) {
+    yield
+    const w = whiten(row)
+    const mu = meanAt(row) + dot(w, innovations)
+    const v = Math.max(noiseVariance, covariance(row, row) - dot(w, w) + noiseVariance)
+    let diagonal = Math.sqrt(v), innovation
+    if (row.censored) {
+      const event = lowerBoundGaussianUpdate(mu, v, row.value)
+      logLikelihood += event.logLikelihood
+      if (!(event.reduction > Number.EPSILON)) continue
+      diagonal /= Math.sqrt(event.reduction)
+      innovation = event.inverseMills / Math.sqrt(event.reduction)
+    } else {
+      innovation = (row.value - mu) / diagonal
+      logLikelihood += -0.5 * (Math.log(2 * Math.PI * v) + innovation ** 2)
+    }
+    factor.push([...w, diagonal]); innovations.push(innovation); accepted.push(row)
+  }
+  return { logLikelihood, predict(point) {
+    const w = whiten(point)
+    return { mean: meanAt(point) + dot(w, innovations),
+      sd: Math.sqrt(Math.max(0, covariance(point, point) - dot(w, w))) }
+  } }
+}
+
+
+/** Incremental Cholesky factor. Coordinates must be immutable; kernel, equality
+ * and jitter must remain fixed throughout the cache lifetime. */
+export function createCovarianceFactor(kernel, equal, jitter) {
+  const coordinates = [], lower = [];
+  return {
+    *update(points) {
+      let prefix = 0;
+      while (prefix < points.length && prefix < coordinates.length &&
+        equal(points[prefix], coordinates[prefix])) prefix++;
+      coordinates.length = prefix;
+      lower.length = prefix;
+      for (let i = prefix; i < points.length; i++) {
+        const row = [];
+        for (let j = 0; j <= i; j++) {
+          let v = kernel(points[i], points[j]);
+          for (let k = 0; k < j; k++) v -= row[k] * (i === j ? row[k] : lower[j][k]);
+          row[j] = i === j ? Math.sqrt(v + jitter) : v / lower[j][j];
+          yield;
+        }
+        // Publish only complete rows, even after cancellation.
+        lower.push(row);
+        coordinates.push(points[i]);
+      }
+    },
+    whiten(values) {
+      if (values.length !== lower.length) throw new Error('Factor and vector lengths differ');
+      const w = [];
+      for (let i = 0; i < values.length; i++) {
+        let v = values[i];
+        for (let j = 0; j < i; j++) v -= lower[i][j] * w[j];
+        w.push(v / lower[i][i]);
+      }
+      return w;
+    },
+    get size() { return lower.length; },
+  };
+}
