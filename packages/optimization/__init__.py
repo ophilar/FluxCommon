@@ -36,6 +36,21 @@ def invoke_batch(requests, *, timeout_seconds, node="node"):
     return json.loads(result.stdout, object_hook=_decode)
 
 
+def evaluate_pareto_probes(frontier, probes, *, dimensions, timeout_seconds, node="node"):
+    """Batch expected hypervolume gains and net values from a measured frontier.
+
+    All utility axes are maximized in [0,1]. Each probe contains independent
+    Gaussian channels (mean, sd, transform) and nonnegative cost expressed
+    in the same normalized hypervolume units as the expected gain.
+    The canonical JS engine compiles the uncovered frontier once per batch.
+    Forecasts do not establish measured feasibility or global optimality.
+    """
+    result, = invoke_batch([_request("paretoProbeBatch", list(frontier),
+                                    dimensions, list(probes))],
+                           timeout_seconds=timeout_seconds, node=node)
+    return result
+
+
 def _request(operation, *args):
     return {"operation": operation, "args": list(args)}
 

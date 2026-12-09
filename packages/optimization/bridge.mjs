@@ -36,13 +36,31 @@ function fitGaussian(input) {
   return {logLikelihood:fit.logLikelihood,predictions:predictionMean.map((_,i)=>fit.predict({i:n+i}))};
 }
 
+// JSON adapter for the compiled evaluator; one fixed frontier per batch.
+function paretoProbeBatch(points, dimensions, probes) {
+  if (!Number.isInteger(dimensions) || dimensions < 1 || !Array.isArray(points) ||
+      !Array.isArray(probes)) throw new RangeError('Invalid Pareto probe batch');
+  const boxes = shared.uncoveredParetoBoxes(points, dimensions);
+  const evaluate = shared.prepareParetoGain(boxes, dimensions);
+  return probes.map(({channels, cost}) => {
+    if (!Array.isArray(channels) || channels.length !== dimensions ||
+        !channels.every(({mean, sd, transform}) => finite(mean) && finite(sd) && sd >= 0 &&
+          ['identity', 'survival', 'inverse-exp'].includes(transform)) ||
+        !finite(cost) || cost < 0) throw new RangeError('Invalid Pareto probe forecast or cost');
+    const expectedGain = evaluate(channels);
+    return {expectedGain, netValue: shared.bayesianProbeValue(expectedGain, cost)};
+  });
+}
+
 const operations = new Map([
   ...['decideOptimizationStopping','isOptimizationSearchComplete','dispatchBudgetBlock',
     'boundedExpectedImprovement','logBoundedExpectedImprovement','logNormalCdf',
     'lowerBoundGaussianUpdate','paretoEnvelope','normalizedParetoGap','paretoCoverGap',
     'softWithinGroupSlope','logCostAwareImprovement','gaussianRectangleProbability',
-    'gaussianNoveltyUpper','gaussianRectangleLogProbability','binaryDecisionEntropy'].map(name=>[name,shared[name]]),
+    'gaussianNoveltyUpper','gaussianRectangleLogProbability','binaryDecisionEntropy',
+    'uncoveredParetoBoxes','gaussianAxisIntegral','expectedParetoGain','bayesianProbeValue'].map(name=>[name,shared[name]]),
   ['fitGaussian',fitGaussian],
+  ['paretoProbeBatch',paretoProbeBatch],
 ]);
 function encode(key,value) {
   if (typeof value !== 'number' || Number.isFinite(value)) return value === undefined ? null : value;
