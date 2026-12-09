@@ -143,3 +143,22 @@ python -m unittest discover -s packages/ml-experiments/examples -p test_torch_st
 ```
 
 The test covers eight synthetic digest fixtures, native optimizer state changes, layout invariance, integer versus string mapping keys and compiled-module naming. CPU tests used Python 3.13.5, Torch 2.10.0+cpu and NumPy 2.3.5; this is compatibility evidence, not dependency security approval or device-specific qualification. Tensor state must remain immutable during hashing. Existing object-array pointer-byte identity and other legacy encoding limitations remain unchanged; do not treat this legacy state fingerprint as a general canonical serialization or as authentication of an untrusted checkpoint. Storage, safe loading, checkpoint publication, recovery and domain policy remain caller-owned. Distribution and dependency admission requirements in the root guide still apply.
+
+## Adaptive model search with native Optuna storage
+
+For a reviewed finite architecture or hyperparameter grid, install the shared optimization wheel and the already approved Optuna environment. `optimize_adaptive_study` reuses the existing protocol-bound study and artifact verification path. It delegates proposals to `fluxcommon_optimization.propose_catalogue`, enqueues exactly one coordinate per trial, and rebuilds history from completed native Optuna trials on resume. There is no additional registry. Supply a maximized validation metric normalized to [0,1], a covariance function on tuples ordered by sorted grid parameter names, and an immutable manifest including the existing dataset, metric, training and dependency identities plus `adaptive` with `initial_index`, `prior_mean`, `noise_variance`, and `covariance_sha256`. The installed shared engine source hashes are derived and bound automatically. The caller is responsible for verifying the covariance identity. The budget is total completed evaluations, not additional trials; increases may resume the same study. A changed protocol, corrupted checkpoint, failed trial or missing runtime blocks further training. No implicit retry, protected-test evaluation or promotion is performed.
+
+```python
+from fluxcommon_ml_experiments.optuna_workflow import optimize_adaptive_study, publish_checkpoint
+
+# manifest and covariance are approved and frozen by the consumer.
+def objective(trial, store):
+    score, checkpoint = train_and_validate(trial.params)
+    publish_checkpoint(trial, store, checkpoint)
+    return score
+
+result = optimize_adaptive_study(name, db, manifest, objective, covariance,
+                                 evaluation_budget=8, timeout_seconds=30)
+```
+
+Run the optional integration test in the reviewed environment after installing both shared wheels: `python -m unittest discover -s packages/ml-experiments/examples -p test_adaptive_study.py -v`. Native storage and the artifact directory must remain trusted and single-owner. This is a small-grid proposal policy; use the existing native training, evaluation and promotion mechanisms. The runtime dependency on Node applies only to adaptive studies.
