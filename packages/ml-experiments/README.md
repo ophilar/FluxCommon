@@ -162,3 +162,17 @@ result = optimize_adaptive_study(name, db, manifest, objective, covariance,
 ```
 
 Run the optional integration test in the reviewed environment after installing both shared wheels: `python -m unittest discover -s packages/ml-experiments/examples -p test_adaptive_study.py -v`. Native storage and the artifact directory must remain trusted and single-owner. This is a small-grid proposal policy; use the existing native training, evaluation and promotion mechanisms. The runtime dependency on Node applies only to adaptive studies.
+
+### Initial CPU qualification
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python packages/ml-experiments/examples/benchmark_adaptive.py` in the admitted environment with both wheels. The benchmark uses the public scikit-learn digits dataset, a frozen stratified 60/20/20 split, 12 possible configurations, four distinct trials per method and identical initial coordinates within each seed. The protected test partition is never scored.
+
+An isolated CPU run used the installed wheels from commit `96216699baba1e0aae067d8116ff0171125b8e0d` (Python 3.13, Node 22.16.0, Optuna 4.8.0, scikit-learn 1.8.0). The runtime resume test recovered the same trial order as an uninterrupted study, and rejected protocol changes and checkpoint corruption. The benchmark configuration produced the following best validation macro F1 values (rounded):
+
+| Seed | Native grid | Adaptive |
+| --- | ---: | ---: |
+| 0 | 0.96901 | 0.96645 |
+| 1 | 0.96901 | 0.94423 |
+| 2 | 0.96093 | 0.94423 |
+
+A linear SVM emitted a convergence warning. The chosen fixed prior/kernel underperformed the baseline in all three runs. This small screening comparison is not independent held-out qualification or a GPU result, and the local installed dependency versions are compatibility evidence, not security admission. Retain native grid as the default; investigate proposal calibration on separate tasks before changing the policy. Do not tune on the protected test partition.
