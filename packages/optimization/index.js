@@ -745,3 +745,84 @@ export function* twoStepParetoRefinementSteps(frontier, actions, covariance, opt
   }
   return result;
 }
+
+/** Experimental monotone threshold proposal on an ordered finite index grid.
+ * Signed margin >= 0 passes; caller supplies the legal pending indices and seed.
+ * Observed-boundary is conditional on monotonicity, never an optimality certificate.
+ */
+export function proposeThresholdProbe({size, seed, pending, observations, interpolation = 'quadratic'}) {
+  const validIndex = index => Number.isSafeInteger(index) && index >= 0 && index < size;
+  if (!Number.isSafeInteger(size) || size < 1 || !validIndex(seed) ||
+      !['linear', 'quadratic'].includes(interpolation) ||
+      pending.some(index => !validIndex(index)) || new Set(pending).size !== pending.length ||
+      observations.some(row => !validIndex(row.index) || !Number.isFinite(row.margin)) ||
+      new Set(observations.map(row => row.index)).size !== observations.length)
+    throw new RangeError('Invalid ordered threshold-search evidence');
+
+  const rows = [...observations].sort((a,b) => a.index - b.index);
+  const seen = new Set(rows.map(row => row.index));
+  if (pending.some(index => seen.has(index))) throw new RangeError('Pending threshold indices must be unobserved');
+  const pass = rows.filter(row => row.margin >= 0).at(-1);
+  const fail = rows.find(row => row.margin < 0);
+  const bracket = {passIndex: pass?.index, failIndex: fail?.index};
+  if (pass && fail && pass.index > fail.index)
+    return {reason: 'nonmonotone-observations', ...bracket};
+  // A resolved boundary is conditional on the monotone model, not a global
+  // optimality or feasibility certificate for unmeasured coordinates.
+  if (pass?.index === size - 1 || fail?.index === 0 ||
+      (pass && fail && fail.index - pass.index === 1))
+    return {reason: 'observed-boundary', ...bracket};
+
+  const choose = (indices, target, method) => {
+    let best;
+    for (const index of indices) {
+      if (best === undefined || Math.abs(index-target) < Math.abs(best-target) ||
+          (Math.abs(index-target) === Math.abs(best-target) && index < best)) best = index;
+    }
+    return best === undefined ? {reason: 'unresolved-boundary', ...bracket} :
+      {index: best, method, ...bracket};
+  };
+  if (!rows.length) return choose(pending, seed, 'seed');
+  if (!pass || !fail) {
+    const edge = pass ?? fail;
+    const neighbor = pass ? rows.at(-2) : rows[1];
+    const stride = neighbor ? 2*Math.abs(edge.index-neighbor.index) : 1;
+    const target = pass ? Math.min(size-1, edge.index+stride) : Math.max(0, edge.index-stride);
+    return choose(pending.filter(index => pass ? index > edge.index : index < edge.index), target, 'gallop');
+  }
+
+  const span = fail.index - pass.index;
+  const available = pending.filter(index => index > pass.index && index < fail.index);
+  const scale = Math.max(Math.abs(pass.margin), Math.abs(fail.margin));
+  const left = pass.margin/scale, right = fail.margin/scale;
+  let fraction = left/(left-right), method = 'linear';
+
+  // Normalize the bracket to [0,1] and margins to avoid overflow. A
+  // quadratic is useful only when it is decreasing across the entire bracket.
+  if (interpolation === 'quadratic' && left > 0) {
+    const third = rows.filter(row => row !== pass && row !== fail).sort((a,b) =>
+      Math.min(Math.abs(a.index-pass.index), Math.abs(a.index-fail.index)) -
+      Math.min(Math.abs(b.index-pass.index), Math.abs(b.index-fail.index)))[0];
+    if (third) {
+      const s = Math.max(scale, Math.abs(third.margin));
+      const y0 = pass.margin/s, y1 = fail.margin/s, y2 = third.margin/s;
+      const t = (third.index-pass.index)/span;
+      const slope = y1-y0;
+      const curvature = ((y2-y0)/t-slope)/(t-1);
+      if (y0 > 0 && y1 < 0 && Number.isFinite(curvature) &&
+          slope-curvature < 0 && slope+curvature < 0) {
+        // Bisection of the interpolant avoids cancellation in quadratic roots.
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 53; i++) {
+          const mid = (lo+hi)/2;
+          const value = y0+mid*(slope+curvature*(mid-1));
+          if (value >= 0) lo = mid;
+          else hi = mid;
+        }
+        fraction = (lo+hi)/2;
+        method = 'quadratic';
+      }
+    }
+  }
+  return choose(available, pass.index+span*fraction, method);
+}
