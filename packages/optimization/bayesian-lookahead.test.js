@@ -90,3 +90,14 @@ test('reuses censored continuation and immutable incumbent partition across refi
   assert.ok(small[0].continuation>0);
   assert.equal(JSON.stringify(frontier),original);
 });
+
+
+test('independent negative-value second actions cannot improve continuation',()=>{
+  const actions=[{axes:[axis(.45,.25)],cost:.085},{axes:[axis(.45,.25)],cost:.085},
+    {axes:[axis(.1,.01)],cost:.1}];
+  const cov=(i,j)=>i<2&&j<2?-.0625:0;
+  const all=finish(twoStepParetoValuesSteps([[.5]],actions,cov,64,'exact'));
+  const pair=finish(twoStepParetoValuesSteps([[.5]],actions.slice(0,2),cov,64,'exact'));
+  assert.deepEqual(all.slice(0,2),pair);
+  assert.equal(all[2].continuation,0);
+});

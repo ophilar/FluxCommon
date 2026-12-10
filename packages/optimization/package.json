@@ -1,6 +1,6 @@
 {
   "name": "@fluxcommon/optimization",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "description": "Domain-independent optimization stopping, acquisition, Gaussian surrogates and Pareto primitives",

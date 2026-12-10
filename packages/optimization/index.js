@@ -574,6 +574,10 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
   const firstValues=actions.map(first=>bayesianProbeValue(baseGain(first.axes),first.cost));
   const pairs=actions.map((first,i)=>actions.map((second,j)=>
     i===j?null:second.axes.map((_,k)=>covariance(i,j,k))));
+  // For independent actions, conditioning on the first probe does not
+  // change the second marginal. A growing frontier can only decrease its
+  // gain. Its unconditional one-step value is therefore an upper bound.
+  const independent=pairs.map(row=>row.map(pair=>pair!==null && pair.every(value=>value===0)));
   // Accumulate in the final-resolution units; doubling rescales by an exact
   // power of two. The fixed-resolution path keeps the original summation order.
   const sums=actions.map(()=>0);
@@ -600,6 +604,10 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
         for(let j=0;j<actions.length;j++) {
           if(i===j) continue;
           const second=actions[j];
+          // Leave a floating-point safety margin: the mathematical bound
+          // is exact, but separate box integrations have rounding error.
+          if(independent[i][j] && firstValues[j] < best -
+            64*Number.EPSILON*Math.max(1,Math.abs(firstValues[j]),Math.abs(best))) continue;
           const axes=second.axes.map((axis,k)=>{
             if(censored && k!==0) return axis;
             return conditionalGaussian(axis,first.axes[k],pairs[i][j][k],values[k],censored?0:undefined);
