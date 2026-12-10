@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps} from './index.js';
+import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps, twoStepParetoRefinementSteps} from './index.js';
 const finish = iterator => { for(let x=iterator.next();;x=iterator.next()) if(x.done) return x.value; };
 const axis=(mean,sd)=>({mean,sd,transform:'identity'});
 test('posterior cross covariance is conditioned on existing observations',()=>{
@@ -46,4 +46,32 @@ test('exact observation mode is distinct from first survival censoring',()=>{
   assert.equal(exact[0].oneStep,censored[0].oneStep);
   assert.notEqual(exact[0].continuation,censored[0].continuation);
   assert.throws(()=>finish(twoStepParetoValuesSteps([],actions,cov,32,'unknown')),RangeError);
+});
+
+test('nested refinement agrees with fixed resolution and only evaluates new fantasies',()=>{
+  const actions=[{axes:[axis(.45,.25)],cost:.108},{axes:[axis(.45,.25)],cost:.108}];
+  const cov=(i,j)=>i===j?.0625:-.0625;
+  const iterator=twoStepParetoRefinementSteps([[.5]],actions,cov,{
+    initialFantasyCount:16,maxFantasyCount:1024,absoluteTolerance:.001,observationMode:'exact'});
+  let count=0, step=iterator.next();
+  while(!step.done){count++;step=iterator.next();}
+  const result=step.value;
+  assert.equal(count,actions.length*result.fantasyCount);
+  assert.deepEqual(result.values,finish(twoStepParetoValuesSteps([[.5]],actions,cov,result.fantasyCount,'exact')));
+  assert.equal(result.status,'probe-supported');
+  assert.equal(result.optimalityCertified,false);
+  assert.equal(result.rankingStable,false);
+  assert.ok(result.fantasyCount>=64);
+});
+test('stable negative estimates support only a numerical sign; near-zero stays unresolved',()=>{
+  const options={initialFantasyCount:4,maxFantasyCount:16,absoluteTolerance:.001,observationMode:'exact'};
+  const a=cost=>[{axes:[axis(.5,0)],cost}];
+  const negative=finish(twoStepParetoRefinementSteps([[.5]],a(.1),()=>0,options));
+  assert.equal(negative.status,'stop-supported');
+  assert.equal(negative.fantasyCount,16);
+  assert.equal(negative.optimalityCertified,false);
+  const zero=finish(twoStepParetoRefinementSteps([[.5]],a(0),()=>0,options));
+  assert.equal(zero.status,'unresolved');
+  assert.equal(zero.fantasyCount,16);
+  assert.throws(()=>finish(twoStepParetoRefinementSteps([],a(0),()=>0,{...options,maxFantasyCount:20})),RangeError);
 });

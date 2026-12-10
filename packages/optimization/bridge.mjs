@@ -80,11 +80,10 @@ function paretoProbeBatch(points, dimensions, probes) {
 
 // One covariance matrix per utility channel. Correlations are across
 // candidates, not across different metric channels.
-function paretoLookaheadBatch(points, dimensions, probes, covariances, fantasyCount, observationMode) {
+function validateLookahead(points, dimensions, probes, covariances, observationMode) {
   if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > 8 ||
       !Array.isArray(points) || !Array.isArray(probes) ||
       !probes.every(probe=>validProbe(probe,dimensions)) ||
-      !Number.isInteger(fantasyCount) || fantasyCount < 2 || fantasyCount % 2 ||
       !['exact','first-survival-censored'].includes(observationMode) ||
       !Array.isArray(covariances) || covariances.length !== dimensions)
     throw new RangeError('Invalid Pareto lookahead batch');
@@ -101,12 +100,24 @@ function paretoLookaheadBatch(points, dimensions, probes, covariances, fantasyCo
         throw new RangeError('Covariance inconsistent with posterior marginals');
     }
   }
-  const actions=probes.map(({channels,cost})=>({axes:channels,cost}));
-  const steps=shared.twoStepParetoValuesSteps(points,actions,(i,j,k)=>covariances[k][i][j],
-    fantasyCount,observationMode);
+  return probes.map(({channels,cost})=>({axes:channels,cost}));
+}
+
+function finishSteps(steps) {
   let step=steps.next();
   while (!step.done) step=steps.next();
   return step.value;
+}
+function paretoLookaheadBatch(points, dimensions, probes, covariances, fantasyCount, observationMode) {
+  if (!Number.isSafeInteger(fantasyCount) || fantasyCount<2 || fantasyCount%2)
+    throw new RangeError('Invalid fantasy count');
+  const actions=validateLookahead(points,dimensions,probes,covariances,observationMode);
+  return finishSteps(shared.twoStepParetoValuesSteps(points,actions,(i,j,k)=>covariances[k][i][j],
+    fantasyCount,observationMode));
+}
+function paretoRefinementBatch(points, dimensions, probes, covariances, options) {
+  const actions=validateLookahead(points,dimensions,probes,covariances,options.observationMode);
+  return finishSteps(shared.twoStepParetoRefinementSteps(points,actions,(i,j,k)=>covariances[k][i][j],options));
 }
 
 const operations = new Map([
@@ -119,6 +130,7 @@ const operations = new Map([
   ['fitGaussian',fitGaussian],
   ['paretoProbeBatch',paretoProbeBatch],
   ['paretoLookaheadBatch',paretoLookaheadBatch],
+  ['paretoRefinementBatch',paretoRefinementBatch],
 ]);
 function encode(key,value) {
   if (typeof value !== 'number' || Number.isFinite(value)) return value === undefined ? null : value;

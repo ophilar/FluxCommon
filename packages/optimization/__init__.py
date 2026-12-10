@@ -69,6 +69,25 @@ def evaluate_pareto_lookahead(frontier, probes, posterior_covariances, *,
     return result
 
 
+def refine_pareto_lookahead(frontier, probes, posterior_covariances, *,
+                           dimensions, initial_fantasy_count, max_fantasy_count,
+                           absolute_tolerance, observation_mode, timeout_seconds,
+                           node="node"):
+    """Refine a nested lookahead estimate with explicit numerical tolerance.
+
+    Returns a sign-support status and estimated best index, not a certified
+    stopping decision. Unresolved estimates require further caller policy.
+    """
+    options = dict(initialFantasyCount=initial_fantasy_count,
+                   maxFantasyCount=max_fantasy_count,
+                   absoluteTolerance=absolute_tolerance,
+                   observationMode=observation_mode)
+    result, = invoke_batch([_request("paretoRefinementBatch", list(frontier),
+                                    dimensions, list(probes), list(posterior_covariances),
+                                    options)], timeout_seconds=timeout_seconds, node=node)
+    return result
+
+
 def _request(operation, *args):
     return {"operation": operation, "args": list(args)}
 

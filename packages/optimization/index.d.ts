@@ -89,3 +89,7 @@ export function conditionalGaussian(second: GaussianUtilityAxis, first: Gaussian
 export interface ParetoLookaheadAction { axes: readonly GaussianUtilityAxis[]; cost: number }
 export interface ParetoLookaheadValue { oneStep: number; continuation: number; net: number }
 export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, fantasyCount?: number, observationMode?: 'exact' | 'first-survival-censored'): Generator<void, ParetoLookaheadValue[], unknown>;
+
+export interface ParetoRefinementOptions { initialFantasyCount: number; maxFantasyCount: number; absoluteTolerance: number; observationMode: 'exact' | 'first-survival-censored' }
+export interface ParetoRefinementResult { status: 'no-actions' | 'probe-supported' | 'stop-supported' | 'unresolved'; values: ParetoLookaheadValue[]; fantasyCount: number; history: {fantasyCount: number; maxAbsoluteChange: number | null; bestNet: number}[]; bestIndex: number | null; rankingStable: boolean; optimalityCertified: false }
+export function twoStepParetoRefinementSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, options: ParetoRefinementOptions): Generator<void, ParetoRefinementResult, unknown>;

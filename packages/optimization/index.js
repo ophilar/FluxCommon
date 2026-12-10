@@ -533,19 +533,19 @@ function normalQuantile(p) {
   }
   return (lo+hi)/2;
 }
-function normalFantasies(dimensions, count) {
+function* normalFantasies(dimensions, count) {
   if (!Number.isInteger(count) || count<2 || count%2 || dimensions<1 || dimensions>8)
     throw new RangeError('Require an even quadrature count and 1–8 dimensions');
-  const primes=[2,3,5,7,11,13,17,19], result=[];
+  const primes=[2,3,5,7,11,13,17,19];
   for(let n=1;n<=count/2;n++) {
     const z=primes.slice(0,dimensions).map(base=>{
       let i=n, fraction=1/base, p=0;
       while(i) { p+=(i%base)*fraction; i=Math.floor(i/base); fraction/=base; }
       return normalQuantile(p);
     });
-    result.push(z,z.map(v=>-v));
+    yield z;
+    yield z.map(v=>-v);
   }
-  return result;
 }
 
 /** Two-step receding-horizon Bellman approximation over a caller-selected
@@ -557,42 +557,104 @@ function normalFantasies(dimensions, count) {
  * but correlated coordinates within each channel are conditioned jointly.
  * Costs and hyperparameters are fixed during a fantasy, and the first
  * observation is never added to actual evidence. */
-export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasyCount=16, observationMode='first-survival-censored') {
+function* lookaheadStageValues(frontier, actions, covariance, counts, observationMode) {
   if (!['exact', 'first-survival-censored'].includes(observationMode))
     throw new RangeError('Unknown lookahead observation mode');
-  if (!actions.length) return [];
-  const dimensions=actions[0].axes.length;
-  const fantasies=normalFantasies(dimensions,fantasyCount);
-  const boxes=uncoveredParetoBoxes(frontier,dimensions);
-  const baseGain=prepareParetoGain(boxes,dimensions);
-  const results=[];
-  for(let i=0;i<actions.length;i++) {
-    const first=actions[i];
-    const firstGain=baseGain(first.axes);
-    const oneStep=bayesianProbeValue(firstGain,first.cost);
-    // A second probe cannot add more than the entire missing frontier.
-    const pairs=actions.map((second,j)=>i===j?null:second.axes.map((_,k)=>covariance(i,j,k)));
-    let continuation=0;
-    for(const z of fantasies) {
-      yield;
-      const values=first.axes.map((axis,k)=>axis.mean+axis.sd*z[k]);
-      const censored=observationMode==='first-survival-censored' &&
-        first.axes[0].transform==='survival' && values[0]>0;
-      const observed=censored?frontier:[...frontier,first.axes.map((axis,k)=>utilityCoordinate(axis,values[k]))];
-      const evaluate=prepareParetoGain(uncoveredParetoBoxes(observed,dimensions),dimensions);
-      let best=0;
-      for(let j=0;j<actions.length;j++) {
-        if(i===j) continue;
-        const second=actions[j];
-        const axes=second.axes.map((axis,k)=>{
-          if(censored && k!==0) return axis;
-          return conditionalGaussian(axis,first.axes[k],pairs[j][k],values[k],censored?0:undefined);
-        });
-        best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
-      }
-      continuation+=best/fantasies.length;
-    }
-    results.push({oneStep, continuation, net:oneStep+continuation});
+  if (!actions.length) {
+    yield [];
+    return;
   }
-  return results;
+  const dimensions=actions[0].axes.length;
+  const total=counts[counts.length-1];
+  const stream=normalFantasies(dimensions,total);
+  const baseGain=prepareParetoGain(uncoveredParetoBoxes(frontier,dimensions),dimensions);
+  const firstValues=actions.map(first=>bayesianProbeValue(baseGain(first.axes),first.cost));
+  const pairs=actions.map((first,i)=>actions.map((second,j)=>
+    i===j?null:second.axes.map((_,k)=>covariance(i,j,k))));
+  // Accumulate in the final-resolution units; doubling rescales by an exact
+  // power of two. The fixed-resolution path keeps the original summation order.
+  const sums=actions.map(()=>0);
+  let previous=0;
+  for(const count of counts) {
+    const fantasies=Array.from({length:count-previous},()=>stream.next().value);
+    for(let i=0;i<actions.length;i++) {
+      const first=actions[i];
+      for(const z of fantasies) {
+        yield;
+        const values=first.axes.map((axis,k)=>axis.mean+axis.sd*z[k]);
+        const censored=observationMode==='first-survival-censored' &&
+          first.axes[0].transform==='survival' && values[0]>0;
+        const observed=censored?frontier:[...frontier,first.axes.map((axis,k)=>utilityCoordinate(axis,values[k]))];
+        const evaluate=prepareParetoGain(uncoveredParetoBoxes(observed,dimensions),dimensions);
+        let best=0;
+        for(let j=0;j<actions.length;j++) {
+          if(i===j) continue;
+          const second=actions[j];
+          const axes=second.axes.map((axis,k)=>{
+            if(censored && k!==0) return axis;
+            return conditionalGaussian(axis,first.axes[k],pairs[i][j][k],values[k],censored?0:undefined);
+          });
+          best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
+        }
+        sums[i]+=best/total;
+      }
+    }
+    previous=count;
+    yield firstValues.map((oneStep,i)=>{
+      const continuation=sums[i]*(total/count);
+      return {oneStep,continuation,net:oneStep+continuation};
+    });
+  }
+}
+
+export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasyCount=16, observationMode='first-survival-censored') {
+  for(const stage of lookaheadStageValues(frontier,actions,covariance,[fantasyCount],observationMode)) {
+    if(stage===undefined) yield;
+    else return stage;
+  }
+}
+
+/** Refine nested quadrature without repeating any already evaluated fantasy.
+ * Two consecutive small changes plus a nonzero tolerance margin support a
+ * numerical sign decision. This is NOT an error bound or stop certificate.
+ * An unresolved boundary is reported explicitly, never silently stopped.
+ */
+export function* twoStepParetoRefinementSteps(frontier, actions, covariance, options) {
+  const {initialFantasyCount,maxFantasyCount,absoluteTolerance,observationMode}=options;
+  if (!Number.isSafeInteger(initialFantasyCount) || initialFantasyCount<2 || initialFantasyCount%2 ||
+      !Number.isSafeInteger(maxFantasyCount) || maxFantasyCount<4*initialFantasyCount ||
+      !Number.isFinite(absoluteTolerance) || absoluteTolerance<=0 ||
+      !['exact','first-survival-censored'].includes(observationMode))
+    throw new RangeError('Require explicit refinement tolerance, observation mode, and at least three doubling resolutions');
+  const counts=[initialFantasyCount];
+  while(counts[counts.length-1]<maxFantasyCount) {
+    const next=2*counts[counts.length-1];
+    if(next>maxFantasyCount) throw new RangeError('Maximum fantasy count must follow the doubling schedule');
+    counts.push(next);
+  }
+  if(!actions.length) return {status:'no-actions',values:[],fantasyCount:0,
+    history:[],bestIndex:null,rankingStable:false,optimalityCertified:false};
+  let previous, previousChange=null;
+  const history=[];
+  let result;
+  for(const stage of lookaheadStageValues(frontier,actions,covariance,counts,observationMode)) {
+    if(stage===undefined) { yield; continue; }
+    if(stage.some(value=>!Number.isFinite(value.net))) throw new RangeError('Nonfinite lookahead value');
+    const count=counts[history.length];
+    const change=previous===undefined?null:Math.max(...stage.map((value,i)=>Math.abs(value.net-previous[i].net)));
+    const order=stage.map((value,i)=>i).sort((a,b)=>stage[b].net-stage[a].net || a-b);
+    const bestIndex=order[0], bestNet=stage[bestIndex].net;
+    const stable=change!==null && previousChange!==null &&
+      change<=absoluteTolerance && previousChange<=absoluteTolerance;
+    const rankingStable=stable && (order.length===1 ||
+      bestNet-stage[order[1]].net>2*absoluteTolerance);
+    const status=stable && bestNet>absoluteTolerance?'probe-supported':
+      stable && bestNet<-absoluteTolerance?'stop-supported':'unresolved';
+    history.push({fantasyCount:count,maxAbsoluteChange:change,bestNet});
+    result={status,values:stage,fantasyCount:count,history,bestIndex,rankingStable,optimalityCertified:false};
+    if(status!=='unresolved') return result;
+    previous=stage;
+    previousChange=change;
+  }
+  return result;
 }

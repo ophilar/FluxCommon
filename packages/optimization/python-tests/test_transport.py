@@ -2,7 +2,7 @@ import math
 import subprocess
 import unittest
 
-from fluxcommon_optimization import invoke_batch, evaluate_pareto_probes, evaluate_pareto_lookahead
+from fluxcommon_optimization import invoke_batch, evaluate_pareto_probes, evaluate_pareto_lookahead, refine_pareto_lookahead
 
 
 class OptimizationTransportTests(unittest.TestCase):
@@ -117,6 +117,20 @@ class OptimizationTransportTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             evaluate_pareto_lookahead([[.5]], probes,
                                      [[[.0625,.1],[.1,.0625]]], **opts)
+
+    def test_adaptive_lookahead_matches_fixed_resolution(self):
+        probes = [{"channels": [{"mean": .45, "sd": .25, "transform": "identity"}],
+                   "cost": .108} for _ in range(2)]
+        cov = [[[.0625,-.0625],[-.0625,.0625]]]
+        opts = dict(dimensions=1, observation_mode="exact", timeout_seconds=20)
+        result = refine_pareto_lookahead([[.5]], probes, cov, initial_fantasy_count=16,
+                     max_fantasy_count=1024, absolute_tolerance=.001, **opts)
+        self.assertEqual(result["status"], "probe-supported")
+        self.assertFalse(result["optimalityCertified"])
+        self.assertFalse(result["rankingStable"])
+        self.assertEqual(result["values"], evaluate_pareto_lookahead([[.5]], probes, cov,
+                     fantasy_count=result["fantasyCount"], **opts))
+        self.assertGreaterEqual(len(result["history"]), 3)
 
     def test_invalid_requests_fail(self):
         with self.assertRaises(subprocess.CalledProcessError):
