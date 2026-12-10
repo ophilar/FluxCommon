@@ -131,3 +131,18 @@ A separate exploratory boundary stress test selected four rounded costs around a
 | .127614 | -.001896857 | -.002274392 | stop-supported |
 
 The two near-zero cases remained unresolved, including a raw sign reversal. These measurements concern exact observation with identity utility axes only; censored and exponential axes, larger shortlists, runtime cost, and actual application-level search performance remain open. No certified error bounds or production stopping changes follow from this panel.
+
+### Exponential utilities and censored-event qualification
+
+Tested the same checksum-verified Python 0.7.0 wheel (artifact 16370674336, SHA-256 `69ac3dd268235911674300ef8e936dc9e4fdee6b7dbad9b0c282d8563d14922f`) with Python 3.13.5, Node 22.16.0, NumPy 2.3.5 and SciPy 1.17.0. The independent reference uses inclusion-exclusion, analytic truncated-normal and lognormal moments, four scrambled Sobol sequences of 32,768 samples, and separate integration of the censored-event branch. It compares the moment-matched Gaussian approximation with the actual truncated latent mixture (choose the second action after averaging over the unobserved first value). The following six exploratory cases completed. The final higher-cost eight-action stress attempt timed out and is excluded. The first five cases have complete fixed-resolution timing and error summaries; the sixth is a cost-stress repeat of the third, not an independent sample. Reproduce with [examples/qualify_censored_lookahead.py](examples/qualify_censored_lookahead.py), reformatted from the executed script, printing each finished case immediately.
+
+| Case | Adaptive fantasies | Reference best net (moment approximation) | Adaptive status | Maximum absolute action-value error |
+| --- | ---: | ---: | --- | ---: |
+| Two exponential axes, exact | 512 | .11901208 | probe-supported | .000314276 |
+| Two exponential axes, censored | 1024 | .11901268 | probe-supported | .000176184 |
+| Frequent censoring, 3 actions | 256 | .01528337 | probe-supported | .000073838 |
+| Three axes, 3 actions | 512 | .04404364 | probe-supported | .000178311 |
+| Three axes, 8 actions | 64 | .00774091 | probe-supported | .000492120 |
+| Frequent censoring, higher costs | 64 | -.02242945 | stop-supported | .000021262 |
+
+All six supported signs agreed with both reference calculations. Maximum observed difference attributable to Gaussian moment matching of the censored event was .000082247 (not a bound). The first five cases used 2,368 aggregate fantasies per first-action resolution versus 5,120 at fixed 1,024, with .531 s adaptive batch wall time versus 1.072 s fixed 1,024 batch wall time (includes Python/Node process transport). Maximum absolute net error for fixed 16/64/256/1,024 was .005083094/.002240593/.000820105/.000234465 respectively; maximum observed reference scramble spread was .000004561. These are small synthetic two-step panels with at most eight candidates, not a full-title performance claim or an error certificate. In particular the tested production consumer still uses 16 fantasies and a restricted shortlist; choosing a production tolerance in normalized hypervolume units requires a real consumer budget and full replay. Do not transfer a synthetic tolerance silently. Native simulation and model-training performance remain unqualified.
