@@ -512,6 +512,16 @@ export function twoStepNetUpperBound(remainingUtility, expectedGain, firstCost, 
     Math.max(0,remainingUtility-cheapestSecondCost)*(1-expectedGain/remainingUtility);
 }
 
+/** Perfect-information upper bound on E[max(0,G-cost)] for a gain
+ * G in [0,remainingUtility] with the supplied expected gain.
+ * Conditional acquisition with partial information cannot exceed it. */
+export function positiveGainUpperBound(remainingUtility, expectedGain, cost) {
+  if (![remainingUtility,expectedGain,cost].every(Number.isFinite) ||
+      remainingUtility<0 || expectedGain<0 || expectedGain>remainingUtility || cost<0)
+    throw new RangeError('Invalid gain utility bounds');
+  return remainingUtility===0 ? 0 : expectedGain*Math.max(0,1-cost/remainingUtility);
+}
+
 export function bayesianProbeValue(expectedGain, cost) {
   if (!Number.isFinite(expectedGain) || expectedGain < 0 || !Number.isFinite(cost) || cost < 0)
     throw new RangeError('Invalid Bayesian decision utility');

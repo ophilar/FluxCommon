@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps, twoStepParetoRefinementSteps, twoStepNetUpperBound} from './index.js';
+import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps, twoStepParetoRefinementSteps, twoStepNetUpperBound, positiveGainUpperBound} from './index.js';
 const finish = iterator => { for(let x=iterator.next();;x=iterator.next()) if(x.done) return x.value; };
 const axis=(mean,sd)=>({mean,sd,transform:'identity'});
 test('posterior cross covariance is conditioned on existing observations',()=>{
@@ -117,4 +117,17 @@ test('two-step bound covers the option to skip the second action',()=>{
   }
   assert.equal(twoStepNetUpperBound(0,0,.2,.1),-.2);
   assert.throws(()=>twoStepNetUpperBound(1,1.1,0,0),RangeError);
+});
+
+
+test('perfect-information ceiling bounds optional continuation without observing the gain',()=>{
+  for(const cost of [0,.05,.3,.8,1,2]) {
+    for(const gains of [[0,1],[.3,.7],[.1,.4,.9],[.2]]) {
+      const mean=gains.reduce((sum,g)=>sum+g,0)/gains.length;
+      const actual=gains.reduce((sum,g)=>sum+Math.max(0,g-cost),0)/gains.length;
+      assert.ok(actual<=positiveGainUpperBound(1,mean,cost)+1e-14);
+    }
+  }
+  assert.equal(positiveGainUpperBound(0,0,.1),0);
+  assert.throws(()=>positiveGainUpperBound(1,1.1,0),RangeError);
 });

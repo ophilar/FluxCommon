@@ -96,3 +96,6 @@ export function twoStepParetoRefinementSteps(frontier: readonly (readonly number
 
 /** Upper bound with one optional second action, given a remaining-utility ceiling and minimum second cost. */
 export function twoStepNetUpperBound(remainingUtility: number, expectedGain: number, firstCost: number, cheapestSecondCost: number): number;
+
+/** Perfect-information ceiling on expected positive gain net of cost. */
+export function positiveGainUpperBound(remainingUtility: number, expectedGain: number, cost: number): number;
