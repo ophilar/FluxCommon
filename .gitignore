@@ -3,3 +3,13 @@ build/
 *.egg-info/
 __pycache__/
 node_modules/
+
+# Local credentials and machine metadata
+.env
+.env.*
+!.env.example
+!.env.template
+!.env.sample
+.DS_Store
+Thumbs.db
+Desktop.ini
