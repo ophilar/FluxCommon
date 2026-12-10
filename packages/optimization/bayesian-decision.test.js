@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { uncoveredParetoBoxes, gaussianAxisIntegral, expectedParetoGain, prepareParetoGain, bayesianProbeValue } from './index.js';
+import { uncoveredParetoBoxes, gaussianAxisIntegral, expectedParetoGain, prepareParetoGain, preparePositiveParetoPayoffBound, positiveGainUpperBound, bayesianProbeValue } from './index.js';
 test('union complement has no double counting', () => {
   const boxes = uncoveredParetoBoxes([[.8,.3],[.4,.7]],2);
   const x = [{mean:1,sd:0,transform:'identity'},{mean:1,sd:0,transform:'identity'}];
@@ -53,4 +53,21 @@ test('compiled evaluator invalidates only changed marginals and handles determin
   assert.ok(direct>original);
   channels[0].mean=-.5;
   assert.equal(evaluate(channels),original);
+});
+
+
+test('box payoff ceiling is tighter than the global chord and covers deterministic realized gain',()=>{
+  const boxes=uncoveredParetoBoxes([[.5,.5]],2);
+  const evaluate=preparePositiveParetoPayoffBound(boxes,2);
+  const axes=(a,b,sd)=>[{mean:a,sd,transform:'identity'},{mean:b,sd,transform:'identity'}];
+  const gain=prepareParetoGain(boxes,2);
+  for(const a of [.2,.5,.8,1]) for(const b of [.1,.5,.9,1]) for(const cost of [0,.05,.3,.75,1]){
+    const channels=axes(a,b,0);
+    const actual=Math.max(0,gain(channels)-cost);
+    const upper=evaluate(channels,cost);
+    assert.ok(upper+1e-14>=actual);
+    assert.ok(upper<=positiveGainUpperBound(.75,gain(channels),cost)+1e-14);
+  }
+  const channels=axes(.75,.85,.1);
+  assert.ok(evaluate(channels,.1)<positiveGainUpperBound(.75,gain(channels),.1));
 });

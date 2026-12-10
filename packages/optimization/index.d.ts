@@ -99,3 +99,6 @@ export function twoStepNetUpperBound(remainingUtility: number, expectedGain: num
 
 /** Perfect-information ceiling on expected positive gain net of cost. */
 export function positiveGainUpperBound(remainingUtility: number, expectedGain: number, cost: number): number;
+
+/** Compiled box-decomposed perfect-information payoff ceiling for independent marginals. */
+export function preparePositiveParetoPayoffBound(boxes: readonly ParetoBox[], dimensions: number): (channels: readonly GaussianUtilityAxis[], cost: number) => number;

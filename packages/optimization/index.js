@@ -522,6 +522,48 @@ export function positiveGainUpperBound(remainingUtility, expectedGain, cost) {
   return remainingUtility===0 ? 0 : expectedGain*Math.max(0,1-cost/remainingUtility);
 }
 
+/** A tighter perfect-information payoff ceiling for independent marginal
+ * utility axes. Allocate cost proportional to disjoint box volume. The
+ * positive part of the sum is bounded by the sum of positive parts.
+ * In one box, for normalized axis factors Z in [0,1] and a=cost/U,
+ * (product(Z)-a)+ <= (Z_k-a)+ product(Z_l, l!=k) for every k.
+ * Integrate the shifted interval in axis k and take the smallest bound.
+ * This is conditional on coherent independent marginal distributions. */
+export function preparePositiveParetoPayoffBound(boxes, dimensions) {
+  const remaining = boxes.reduce((sum, box) => {
+    if (box.lower.length !== dimensions || box.upper.length !== dimensions ||
+        box.lower.some((x,i)=>!Number.isFinite(x)||x<0||box.upper[i]<x||box.upper[i]>1||!Number.isFinite(box.upper[i])))
+      throw new RangeError('Invalid normalized Pareto box');
+    return sum+box.upper.reduce((volume,u,i)=>volume*(u-box.lower[i]),1);
+  },0);
+  const gain=prepareParetoGain(boxes,dimensions);
+  return (channels,cost)=>{
+    if(channels.length!==dimensions || !Number.isFinite(cost) || cost<0)
+      throw new RangeError('Invalid Pareto payoff inputs');
+    if(cost>=remaining) return 0;
+    if(cost===0) return gain(channels);
+    const alpha=cost/remaining;
+    const primitives=channels.map(axis=>gaussianAxisPrimitive(axis.mean,axis.sd,axis.transform));
+    const integral=(k,lo,hi)=>{
+      const a=primitives[k](lo), b=primitives[k](hi);
+      return Math.max(0,Math.min(hi-lo,channels[k].transform==='identity'?a-b:b-a));
+    };
+    let total=0;
+    for(const box of boxes){
+      const moments=box.lower.map((lo,k)=>integral(k,lo,box.upper[k]));
+      if(moments.some(x=>x===0))continue;
+      let best=moments.reduce((product,v)=>product*v,1)*(1-alpha);
+      for(let k=0;k<dimensions;k++){
+        const lo=box.lower[k],hi=box.upper[k];
+        const shifted=integral(k,lo+alpha*(hi-lo),hi);
+        best=Math.min(best,shifted*moments.reduce((product,v,j)=>j===k?product:product*v,1));
+      }
+      total+=best;
+    }
+    return total;
+  };
+}
+
 export function bayesianProbeValue(expectedGain, cost) {
   if (!Number.isFinite(expectedGain) || expectedGain < 0 || !Number.isFinite(cost) || cost < 0)
     throw new RangeError('Invalid Bayesian decision utility');
