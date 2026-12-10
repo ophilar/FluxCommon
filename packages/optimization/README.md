@@ -106,3 +106,28 @@ Maximum one-step absolute error across the panel was 3.74e-8. For the near-stop 
 ### Adaptive numerical refinement (experimental)
 
 JavaScript 0.9.0 and Python 0.7.0 expose `twoStepParetoRefinementSteps` / `refine_pareto_lookahead`. Supply an even initial fantasy count, a maximum on its doubling schedule (at least four times the initial count), an explicit absolute normalized utility tolerance and observation mode. The implementation accumulates nested Halton/antithetic prefixes without recomputing completed fantasies. Two successive maximum changes over all action net values must be within the tolerance, and the estimated best net must exceed the tolerance in magnitude, before the sign is supported. A best-action gap greater than twice the tolerance additionally marks the ranking numerically stable. Otherwise report `unresolved` at the maximum. The returned history retains counts, maximum changes and best estimated net. These are empirical numerical stability diagnostics, not error bounds, a calibrated stopping rule, or evidence of global optimality. Even `stop-supported` does not authorize a production stop; unseen actions, modeling error, and quadrature error remain consumer responsibilities. Fixed-count calls retain their original interface and summation order. No consumer defaults change.
+
+### Multidimensional refinement qualification (exploratory)
+
+Packaging CI [48483401483](https://github.com/ophilar/FluxCommon/actions/runs/48483401483) passed for `191090bc6751c7ba4a42d3228de08b73b64f496d`. Installed wheel 0.7.0 from artifact 16370674336; ZIP SHA-256 matched `69ac3dd268235911674300ef8e936dc9e4fdee6b7dbad9b0c282d8563d14922f`. Actual isolated execution: Python 3.13.5, Node 22.16.0, NumPy 2.3.5, SciPy 1.17.0. Independent reference: inclusion-exclusion of dominated rectangles with analytic truncated Gaussian moments, integrated using four independently scrambled Sobol sequences of 65,536 samples each. Eight cases used two or three identity-transformed objectives and two or three actions with independent channels and valid cross-candidate covariance. Reproduce using [examples/qualify_multiaxis_lookahead.py](examples/qualify_multiaxis_lookahead.py), a reformatted equivalent of the executed script. Maximum observed spread between reference scrambles was 3.63e-6; this is not a rigorous reference error bound.
+
+| Method | Max absolute action-value difference vs reference | Sign agreement |
+| --- | ---: | ---: |
+| Fixed 16 | 0.014196890 | 8/8 |
+| Fixed 64 | 0.004413551 | 8/8 |
+| Fixed 256 | 0.001546755 | 8/8 |
+| Fixed 1024 | 0.000431120 | 8/8 |
+| Adaptive 16–1024, tolerance .001 | 0.001321132 | 8/8 supported |
+
+Adaptive resolution across the eight cases: 512, 64, 64, 64, 128, 256, 512, 512 (2,112 fantasies per first-action aggregate of case resolutions, versus 8,192 at fixed 1,024). Measured adaptive batch wall-time total 0.536 s; the sum of all four fixed-resolution batches per case was 2.589 s (not a matched single-resolution runtime comparison). The adaptive error exceeded the requested tolerance on one case despite sign agreement. Thus consecutive refinement stability does not imply absolute accuracy. The earlier one-axis false stop was reproduced: 16 fantasies gave -0.000876261; adaptive refinement supported probing at 256 fantasies with net +0.006294376.
+
+A separate exploratory boundary stress test selected four rounded costs around a reference zero obtained by root finding on the first case. The following are actual measured results at the maximum resolution, not independent held-out cases:
+
+| Cost per action | Reference best net | Adaptive best net | Status |
+| ---: | ---: | ---: | --- |
+| .124614 | +.001901288 | +.001523824 | probe-supported |
+| .125914 | +.000252924 | -.000124813 | unresolved |
+| .126314 | -.000253498 | -.000631682 | unresolved |
+| .127614 | -.001896857 | -.002274392 | stop-supported |
+
+The two near-zero cases remained unresolved, including a raw sign reversal. These measurements concern exact observation with identity utility axes only; censored and exponential axes, larger shortlists, runtime cost, and actual application-level search performance remain open. No certified error bounds or production stopping changes follow from this panel.
