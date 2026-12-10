@@ -102,3 +102,16 @@ export function positiveGainUpperBound(remainingUtility: number, expectedGain: n
 
 /** Compiled box-decomposed perfect-information payoff ceiling for independent marginals. */
 export function preparePositiveParetoPayoffBound(boxes: readonly ParetoBox[], dimensions: number): (channels: readonly GaussianUtilityAxis[], cost: number) => number;
+
+export interface ThresholdProbeInput {
+  size: number;
+  seed: number;
+  pending: readonly number[];
+  observations: readonly {index: number; margin: number}[];
+  interpolation?: 'linear' | 'quadratic';
+}
+export type ThresholdProbeDecision = {passIndex?: number; failIndex?: number} & (
+  {index: number; method: 'seed' | 'gallop' | 'linear' | 'quadratic'} |
+  {reason: 'observed-boundary' | 'unresolved-boundary' | 'nonmonotone-observations'}
+);
+export function proposeThresholdProbe(input: ThresholdProbeInput): ThresholdProbeDecision;
