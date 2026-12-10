@@ -355,26 +355,28 @@ export function binaryDecisionEntropy(probability) {
 
 /** Disjoint boxes in the unit cube not dominated by the measured frontier.
  * All axes are maximized; boundaries have zero volume. */
+function subtractParetoPoint(boxes, point, dimensions) {
+  if (point.length !== dimensions || point.some(x => !Number.isFinite(x) || x < 0 || x > 1))
+    throw new RangeError('Invalid normalized Pareto point');
+  const next = [];
+  for (const box of boxes) {
+    const cut = box.upper.map((u, i) => Math.min(u, point[i]));
+    if (cut.some((u, i) => u <= box.lower[i])) { next.push(box); continue; }
+    const upper = [...box.upper];
+    for (let i = 0; i < dimensions; i++) {
+      if (cut[i] < upper[i]) {
+        const lower = [...box.lower]; lower[i] = cut[i];
+        next.push({ lower, upper: [...upper] });
+      }
+      upper[i] = cut[i];
+    }
+  }
+  return next;
+}
+
 export function uncoveredParetoBoxes(points, dimensions) {
   let boxes = [{ lower: Array(dimensions).fill(0), upper: Array(dimensions).fill(1) }];
-  for (const point of points) {
-    if (point.length !== dimensions || point.some(x => !Number.isFinite(x) || x < 0 || x > 1))
-      throw new RangeError('Invalid normalized Pareto point');
-    const next = [];
-    for (const box of boxes) {
-      const cut = box.upper.map((u, i) => Math.min(u, point[i]));
-      if (cut.some((u, i) => u <= box.lower[i])) { next.push(box); continue; }
-      const upper = [...box.upper];
-      for (let i = 0; i < dimensions; i++) {
-        if (cut[i] < upper[i]) {
-          const lower = [...box.lower]; lower[i] = cut[i];
-          next.push({ lower, upper: [...upper] });
-        }
-        upper[i] = cut[i];
-      }
-    }
-    boxes = next;
-  }
+  for (const point of points) boxes = subtractParetoPoint(boxes, point, dimensions);
   return boxes;
 }
 
@@ -567,13 +569,17 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
   const dimensions=actions[0].axes.length;
   const total=counts[counts.length-1];
   const stream=normalFantasies(dimensions,total);
-  const baseGain=prepareParetoGain(uncoveredParetoBoxes(frontier,dimensions),dimensions);
+  const baseBoxes=uncoveredParetoBoxes(frontier,dimensions);
+  const baseGain=prepareParetoGain(baseBoxes,dimensions);
   const firstValues=actions.map(first=>bayesianProbeValue(baseGain(first.axes),first.cost));
   const pairs=actions.map((first,i)=>actions.map((second,j)=>
     i===j?null:second.axes.map((_,k)=>covariance(i,j,k))));
   // Accumulate in the final-resolution units; doubling rescales by an exact
   // power of two. The fixed-resolution path keeps the original summation order.
   const sums=actions.map(()=>0);
+  // All fantasies in the censored event reveal exactly the same evidence.
+  // Cache that conditional continuation across nested refinement stages.
+  const censoredContinuation=actions.map(()=>undefined);
   let previous=0;
   for(const count of counts) {
     const fantasies=Array.from({length:count-previous},()=>stream.next().value);
@@ -584,8 +590,12 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
         const values=first.axes.map((axis,k)=>axis.mean+axis.sd*z[k]);
         const censored=observationMode==='first-survival-censored' &&
           first.axes[0].transform==='survival' && values[0]>0;
-        const observed=censored?frontier:[...frontier,first.axes.map((axis,k)=>utilityCoordinate(axis,values[k]))];
-        const evaluate=prepareParetoGain(uncoveredParetoBoxes(observed,dimensions),dimensions);
+        if(censored && censoredContinuation[i]!==undefined) {
+          sums[i]+=censoredContinuation[i]/total;
+          continue;
+        }
+        const evaluate=censored?baseGain:prepareParetoGain(subtractParetoPoint(baseBoxes,
+          first.axes.map((axis,k)=>utilityCoordinate(axis,values[k])),dimensions),dimensions);
         let best=0;
         for(let j=0;j<actions.length;j++) {
           if(i===j) continue;
@@ -596,6 +606,7 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
           });
           best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
         }
+        if(censored) censoredContinuation[i]=best;
         sums[i]+=best/total;
       }
     }

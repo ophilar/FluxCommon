@@ -75,3 +75,18 @@ test('stable negative estimates support only a numerical sign; near-zero stays u
   assert.equal(zero.fantasyCount,16);
   assert.throws(()=>finish(twoStepParetoRefinementSteps([],a(0),()=>0,{...options,maxFantasyCount:20})),RangeError);
 });
+
+
+test('reuses censored continuation and immutable incumbent partition across refinement',()=>{
+  const rate={mean:1,sd:0,transform:'survival'};
+  const actions=[{axes:[rate,axis(.8,.2)],cost:.01},{axes:[{mean:-.8,sd:.4,transform:'survival'},axis(.7,.2)],cost:.01}];
+  const frontier=[[.2,.3],[.1,.5]];
+  const original=JSON.stringify(frontier);
+  const covariance=()=>0;
+  const small=finish(twoStepParetoValuesSteps(frontier,actions,covariance,16));
+  const large=finish(twoStepParetoValuesSteps(frontier,actions,covariance,64));
+  assert.ok(Math.abs(small[0].continuation-large[0].continuation)<1e-14);
+  assert.equal(small[0].oneStep,-.01);
+  assert.ok(small[0].continuation>0);
+  assert.equal(JSON.stringify(frontier),original);
+});
