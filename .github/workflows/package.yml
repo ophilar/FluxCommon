@@ -26,8 +26,8 @@ jobs:
       - run: sh tools/build-packages.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: fluxcommon-packages
           path: dist/*
           if-no-files-found: error
