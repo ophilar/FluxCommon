@@ -2,7 +2,7 @@ import math
 import subprocess
 import unittest
 
-from fluxcommon_optimization import invoke_batch, evaluate_pareto_probes
+from fluxcommon_optimization import invoke_batch, evaluate_pareto_probes, evaluate_pareto_lookahead
 
 
 class OptimizationTransportTests(unittest.TestCase):
@@ -77,6 +77,46 @@ class OptimizationTransportTests(unittest.TestCase):
             with self.subTest(channels=channels, cost=cost), self.assertRaises(subprocess.CalledProcessError):
                 evaluate_pareto_probes([], [{"channels": channels, "cost": cost}],
                                       dimensions=1, timeout_seconds=10)
+
+    def test_conditioned_cross_candidate_covariance(self):
+        model = {
+            "observations": [{"value": 0}], "trainingMean": [0],
+            "trainingCovariance": [[1]], "predictionMean": [0, 0],
+            "predictionCovariance": [[.5], [.2]], "predictionVariance": [1, 1],
+            "predictionPriorCovariance": [[1, .6], [.6, 1]], "noiseVariance": .01,
+        }
+        result, = self.invoke({"operation": "fitGaussian", "args": [model]})
+        cov = result["posteriorCovariance"]
+        self.assertAlmostEqual(cov[0][1], .6 - .5*.2/1.01)
+        self.assertEqual(cov[0][1], cov[1][0])
+        for i in range(2):
+            self.assertEqual(cov[i][i], result["predictions"][i]["sd"]**2)
+        without, = self.invoke({"operation": "fitGaussian", "args": [
+            {k: v for k,v in model.items() if k != "predictionPriorCovariance"}]})
+        self.assertEqual(without["predictions"], result["predictions"])
+        self.assertNotIn("posteriorCovariance", without)
+
+    def test_correlated_lookahead_and_one_step_parity(self):
+        probes = [{"channels": [{"mean": .45, "sd": .25, "transform": "identity"}],
+                   "cost": .085} for _ in range(2)]
+        opts = dict(dimensions=1, fantasy_count=64, observation_mode="exact", timeout_seconds=10)
+        correlated = evaluate_pareto_lookahead([[.5]], probes,
+                        [[[.0625,-.0625],[-.0625,.0625]]], **opts)
+        independent = evaluate_pareto_lookahead([[.5]], probes,
+                        [[[.0625,0],[0,.0625]]], **opts)
+        direct = evaluate_pareto_probes([[.5]], probes, dimensions=1, timeout_seconds=10)
+        for row, baseline in zip(correlated, direct, strict=True):
+            self.assertAlmostEqual(row["oneStep"], baseline["netValue"])
+            self.assertGreater(row["continuation"], 0)
+            self.assertAlmostEqual(row["net"], row["oneStep"] + row["continuation"])
+        self.assertTrue(any(row["net"] > 0 for row in correlated))
+        self.assertTrue(all(row["net"] < 0 for row in independent))
+        single = evaluate_pareto_lookahead([[.5]], probes[:1], [[[.0625]]], **opts)
+        self.assertEqual(single[0]["continuation"], 0)
+        self.assertEqual(single[0]["net"], single[0]["oneStep"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            evaluate_pareto_lookahead([[.5]], probes,
+                                     [[[.0625,.1],[.1,.0625]]], **opts)
 
     def test_invalid_requests_fail(self):
         with self.assertRaises(subprocess.CalledProcessError):

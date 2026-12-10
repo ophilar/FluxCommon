@@ -51,6 +51,24 @@ def evaluate_pareto_probes(frontier, probes, *, dimensions, timeout_seconds, nod
     return result
 
 
+def evaluate_pareto_lookahead(frontier, probes, posterior_covariances, *,
+                             dimensions, fantasy_count, observation_mode,
+                             timeout_seconds, node="node"):
+    """Score the shared two-step Bellman approximation on a finite shortlist.
+
+    Supply one joint cross-candidate covariance matrix per independent
+    metric channel, matching the candidate forecasts' marginal variances.
+    Choose exact observation or first-survival-censored explicitly. The
+    latter models oversized early rejection of a media-style rate axis.
+    Costs are normalized utility units; this is not an optimum certificate.
+    """
+    result, = invoke_batch([_request("paretoLookaheadBatch", list(frontier),
+                                    dimensions, list(probes), list(posterior_covariances),
+                                    fantasy_count, observation_mode)],
+                           timeout_seconds=timeout_seconds, node=node)
+    return result
+
+
 def _request(operation, *args):
     return {"operation": operation, "args": list(args)}
 

@@ -33,3 +33,17 @@ test('single available action reduces to exact one-step value',()=>{
   assert.equal(values[0].continuation,0);
   assert.equal(values[0].net,values[0].oneStep);
 });
+
+
+test('exact observation mode is distinct from first survival censoring',()=>{
+  const actions=[{axes:[{mean:.1,sd:.5,transform:'survival'},axis(.5,.3)],cost:0},
+    {axes:[{mean:-.3,sd:.4,transform:'survival'},axis(.5,.3)],cost:0}];
+  const cov=(i,j,k)=>k===0?.15:.08;
+  const legacy=finish(twoStepParetoValuesSteps([],actions,cov,32));
+  const censored=finish(twoStepParetoValuesSteps([],actions,cov,32,'first-survival-censored'));
+  const exact=finish(twoStepParetoValuesSteps([],actions,cov,32,'exact'));
+  assert.deepEqual(legacy,censored);
+  assert.equal(exact[0].oneStep,censored[0].oneStep);
+  assert.notEqual(exact[0].continuation,censored[0].continuation);
+  assert.throws(()=>finish(twoStepParetoValuesSteps([],actions,cov,32,'unknown')),RangeError);
+});

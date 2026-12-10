@@ -88,4 +88,4 @@ export function prepareParetoGain(boxes: readonly ParetoBox[], dimensions: numbe
 export function conditionalGaussian(second: GaussianUtilityAxis, first: GaussianUtilityAxis, covariance: number, observation: number, lowerBound?: number): GaussianUtilityAxis;
 export interface ParetoLookaheadAction { axes: readonly GaussianUtilityAxis[]; cost: number }
 export interface ParetoLookaheadValue { oneStep: number; continuation: number; net: number }
-export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, fantasyCount?: number): Generator<void, ParetoLookaheadValue[], unknown>;
+export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, fantasyCount?: number, observationMode?: 'exact' | 'first-survival-censored'): Generator<void, ParetoLookaheadValue[], unknown>;

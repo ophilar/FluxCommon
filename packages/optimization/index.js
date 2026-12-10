@@ -557,7 +557,9 @@ function normalFantasies(dimensions, count) {
  * but correlated coordinates within each channel are conditioned jointly.
  * Costs and hyperparameters are fixed during a fantasy, and the first
  * observation is never added to actual evidence. */
-export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasyCount=16) {
+export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasyCount=16, observationMode='first-survival-censored') {
+  if (!['exact', 'first-survival-censored'].includes(observationMode))
+    throw new RangeError('Unknown lookahead observation mode');
   if (!actions.length) return [];
   const dimensions=actions[0].axes.length;
   const fantasies=normalFantasies(dimensions,fantasyCount);
@@ -574,7 +576,8 @@ export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasy
     for(const z of fantasies) {
       yield;
       const values=first.axes.map((axis,k)=>axis.mean+axis.sd*z[k]);
-      const censored=first.axes[0].transform==='survival' && values[0]>0;
+      const censored=observationMode==='first-survival-censored' &&
+        first.axes[0].transform==='survival' && values[0]>0;
       const observed=censored?frontier:[...frontier,first.axes.map((axis,k)=>utilityCoordinate(axis,values[k]))];
       const evaluate=prepareParetoGain(uncoveredParetoBoxes(observed,dimensions),dimensions);
       let best=0;
