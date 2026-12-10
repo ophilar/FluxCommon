@@ -24,6 +24,9 @@ jobs:
       - run: |
           python -m pip install --require-hashes --only-binary=:all: -r packages/certified-arithmetic/locks/linux-abi3.txt
       - run: sh tools/build-packages.sh
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           retention-days: 1
