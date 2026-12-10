@@ -496,6 +496,22 @@ export function prepareParetoGain(boxes, dimensions) {
 
 /** One-step Bellman decision: terminal action has incremental value zero;
  * each possible measurement has expected terminal gain minus its own cost. */
+/** Upper bound on first-action net value with one optional continuation.
+ * If total remaining utility is U, first realized gain G lies in [0,U].
+ * Any second action costs at least c and gains at most U-G. The convex
+ * function max(0,U-G-c) lies below its chord on [0,U]. Taking expectation
+ * gives this bound without a posterior covariance or fantasy integral.
+ * The inputs must themselves be valid bounds/expectations in one unit. */
+export function twoStepNetUpperBound(remainingUtility, expectedGain, firstCost, cheapestSecondCost) {
+  if (![remainingUtility,expectedGain,firstCost,cheapestSecondCost].every(Number.isFinite) ||
+      remainingUtility<0 || expectedGain<0 || expectedGain>remainingUtility ||
+      firstCost<0 || cheapestSecondCost<0)
+    throw new RangeError('Invalid two-step utility bounds');
+  if (remainingUtility===0) return -firstCost;
+  return expectedGain-firstCost +
+    Math.max(0,remainingUtility-cheapestSecondCost)*(1-expectedGain/remainingUtility);
+}
+
 export function bayesianProbeValue(expectedGain, cost) {
   if (!Number.isFinite(expectedGain) || expectedGain < 0 || !Number.isFinite(cost) || cost < 0)
     throw new RangeError('Invalid Bayesian decision utility');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps, twoStepParetoRefinementSteps} from './index.js';
+import {fitCensoredGaussianSteps, conditionalGaussian, twoStepParetoValuesSteps, twoStepParetoRefinementSteps, twoStepNetUpperBound} from './index.js';
 const finish = iterator => { for(let x=iterator.next();;x=iterator.next()) if(x.done) return x.value; };
 const axis=(mean,sd)=>({mean,sd,transform:'identity'});
 test('posterior cross covariance is conditioned on existing observations',()=>{
@@ -100,4 +100,21 @@ test('independent negative-value second actions cannot improve continuation',()=
   const pair=finish(twoStepParetoValuesSteps([[.5]],actions.slice(0,2),cov,64,'exact'));
   assert.deepEqual(all.slice(0,2),pair);
   assert.equal(all[2].continuation,0);
+});
+
+
+test('two-step bound covers the option to skip the second action',()=>{
+  // With G=0 or U equally likely, expected first gain=.5.
+  // At G=0 the second action can add .4 net; otherwise stop.
+  // Simply subtracting both costs from U would underestimate option value.
+  assert.ok(Math.abs(twoStepNetUpperBound(1,.5,.55,.6)-.15)<1e-14);
+  for(const c of [0,.1,.5,1,2]) {
+    for(const gains of [[0,1],[.3,.7],[.2,.4,.9],[.1]]) {
+      const mean=gains.reduce((sum,g)=>sum+g,0)/gains.length;
+      const actual=gains.reduce((sum,g)=>sum+g-.3+Math.max(0,1-g-c),0)/gains.length;
+      assert.ok(actual<=twoStepNetUpperBound(1,mean,.3,c)+1e-14);
+    }
+  }
+  assert.equal(twoStepNetUpperBound(0,0,.2,.1),-.2);
+  assert.throws(()=>twoStepNetUpperBound(1,1.1,0,0),RangeError);
 });

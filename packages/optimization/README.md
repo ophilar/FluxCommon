@@ -152,3 +152,7 @@ The 0.9.1 JavaScript evaluator retains the incumbent box partition and subtracts
 ### Independent-action continuation pruning
 
 JS 0.9.2 skips a second action with zero cross-coordinate covariance across all utility channels when its unconditional one-step net value is strictly below the best conditional continuation (with a floating-point safety margin). Conditional marginals are unchanged and the measured frontier only grows, so expected gain cannot increase. Correlated actions still receive full evaluation. This preserves the same finite-horizon objective and quadrature; it is not a new exploration heuristic.
+
+### Optional second-action utility bound
+
+JS 0.9.3 exposes `twoStepNetUpperBound(U,g,c1,c2)`. With total remaining utility U, expected first gain g, first cost c1 and a lower bound c2 on the cost of any second action, the two-step net value is at most `g-c1 + max(0,U-c2)*(1-g/U)` for U>0. This follows from the chord bound on the convex continuation ceiling `max(0,U-G-c2)` for first realized gain G in [0,U]. It accounts for the option to abstain from the second action. It is a mathematical bound conditional on the supplied utility/cost expectations and can be loose; approximate marginal integration and model misspecification are not certified by it. Consumers must not substitute it for a measured speed or quality guarantee.

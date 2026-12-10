@@ -93,3 +93,6 @@ export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[
 export interface ParetoRefinementOptions { initialFantasyCount: number; maxFantasyCount: number; absoluteTolerance: number; observationMode: 'exact' | 'first-survival-censored' }
 export interface ParetoRefinementResult { status: 'no-actions' | 'probe-supported' | 'stop-supported' | 'unresolved'; values: ParetoLookaheadValue[]; fantasyCount: number; history: {fantasyCount: number; maxAbsoluteChange: number | null; bestNet: number}[]; bestIndex: number | null; rankingStable: boolean; optimalityCertified: false }
 export function twoStepParetoRefinementSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, options: ParetoRefinementOptions): Generator<void, ParetoRefinementResult, unknown>;
+
+/** Upper bound with one optional second action, given a remaining-utility ceiling and minimum second cost. */
+export function twoStepNetUpperBound(remainingUtility: number, expectedGain: number, firstCost: number, cheapestSecondCost: number): number;
