@@ -126,7 +126,7 @@ const operations = new Map([
     'lowerBoundGaussianUpdate','paretoEnvelope','normalizedParetoGap','paretoCoverGap',
     'softWithinGroupSlope','logCostAwareImprovement','gaussianRectangleProbability',
     'gaussianNoveltyUpper','gaussianRectangleLogProbability','binaryDecisionEntropy',
-    'uncoveredParetoBoxes','gaussianAxisIntegral','expectedParetoGain','bayesianProbeValue'].map(name=>[name,shared[name]]),
+    'uncoveredParetoBoxes','gaussianAxisIntegral','expectedParetoGain','bayesianProbeValue','proposeThresholdProbe'].map(name=>[name,shared[name]]),
   ['fitGaussian',fitGaussian],
   ['paretoProbeBatch',paretoProbeBatch],
   ['paretoLookaheadBatch',paretoLookaheadBatch],
