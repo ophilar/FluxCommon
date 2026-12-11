@@ -25,7 +25,7 @@ flowchart LR
   F --> G[Project-owned protected test evaluation]
 ```
 
-Use native model libraries for training, splitting, metrics and checkpoints. Existing run-provenance records external invocations. This package owns only generic partition evidence and comparable ranking; dataset identity, label semantics, storage, experiment scheduling and test admission remain caller-owned.
+Use native model libraries for training, splitting, metrics and checkpoints. Existing run-provenance records external invocations. This package owns generic partition evidence, comparable ranking, and reusable data and artifact contracts; dataset identity, label semantics, storage, experiment scheduling and test admission remain caller-owned.
 
 ## Independent example
 
@@ -191,3 +191,14 @@ Measured in the isolated CPU environment using the checksum-verified packaging a
 | Overall | 0.856087 | 0.859993 | 0.858919 |
 
 All 108 fitted candidate runs completed without convergence warnings. These nine paired replays do not establish statistical superiority or a new default: the shared-offset prior did not improve the original policy. The earlier digits comparison also favored native grid search. Retain the existing selectable policies and native grid default. Further qualification requires harder, independently specified search tasks and measured expensive evaluations. This run is compatibility and exploratory evidence, not deployment dependency admission or GPU qualification.
+
+## Reusable assignment and experiment primitives
+
+The core package remains dependency-free. Use these APIs with caller-owned data, models, native metrics and frozen evaluation protocols:
+
+- `artifacts.stream_sha256` and `artifacts.file_sha256` hash exact bytes with bounded memory. The existing Optuna artifact workflow uses the same stream implementation.
+- `artifacts.publish_no_replace` links a verified, quiescent staged file to a new destination without overwriting existing content. The caller creates staging and cleans it up; publication requires same-volume hard-link support. POSIX syncs the destination directory; Windows directory durability is not claimed.
+- `records.read_csv_records` streams UTF-8 CSV dictionaries with strict unique headers, required columns and exact field counts. Explicitly select blank-row policy.
+- `calibration.select_recall_cutoff` selects maximum empirical precision subject to a recall floor from native-library threshold counts. Use a separate validation population and report the resulting metrics on a protected evaluation set. Caller owns score semantics and admissible population.
+
+Use existing `partition_audit` to report ID uniqueness and independent group overlap. The caller must enforce disjointness appropriate to the task. No model, dataset or result is bundled.
