@@ -290,16 +290,30 @@ export function prefersAcquisition(candidate, incumbent, discovery) {
  * current legal domain, evidence policy and time budget. Return parameters
  * and an estimated cost only: a warm start always requires fresh evaluation. */
 /**
- * A single measured frontier member supplies no within-group contrast.
- * Nominate groups with one attempted coordinate and a remaining legal probe.
- * Group identity, measured frontier, feasibility and coordinate selection
- * belong to the caller. This is acquisition only: never resolve an omission.
+ * A first measured frontier response earns a contrast. Further contrasts
+ * earn priority only while every attempt contributes a distinct surviving
+ * frontier response, and another group has been attempted since the last
+ * refinement. The ordinary acquisition remains free to choose any group.
+ * This is an allocation heuristic, not a pruning or stopping rule.
  */
-export function frontierContrastGroups(frontierGroups, attemptedGroups, pendingGroups) {
-  const counts = new Map();
-  for (const group of attemptedGroups) counts.set(group, (counts.get(group) ?? 0) + 1);
+export function frontierContrastGroups(frontierResponses, attemptedGroups, pendingGroups) {
+  const counts = new Map(), responses = new Map();
+  let lastGroup;
+  for (const group of attemptedGroups) {
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+    lastGroup = group;
+  }
+  for (const {group, response} of frontierResponses) {
+    const distinct = responses.get(group) ?? new Set();
+    distinct.add(response);
+    responses.set(group, distinct);
+  }
   const pending = new Set(pendingGroups);
-  return [...new Set(frontierGroups)].filter(group => counts.get(group) === 1 && pending.has(group));
+  return [...responses].filter(([group, distinct]) => {
+    const count = counts.get(group);
+    return pending.has(group) && (count === 1 ||
+      count > 1 && group !== lastGroup && distinct.size === count);
+  }).map(([group]) => group);
 }
 
 export function selectWarmStart(seeds, eligible, availableMs, admit) {

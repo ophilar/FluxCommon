@@ -36,21 +36,28 @@ test('warm starts admit only ordered legal and budget-compatible coordinates',()
   assert.equal(selectWarmStart(seeds,candidates,()=>99,s=>s.same),undefined);
 });
 
+const frontier = groups => groups.map(group=>({group,response:group}));
 test('frontier contrasts interleave discovery with a measured second coordinate',()=>{
   const attempts=['alpha','beta','beta','failed','closed'];
   const pending=['alpha','beta','gamma','failed'];
-  // The caller supplies only measured, eligible frontier groups.
-  assert.deepEqual(frontierContrastGroups(['beta','alpha','closed','alpha','gamma'],attempts,pending),['alpha']);
-  // A second attempt ends the mandatory contrast even if it failed.
+  assert.deepEqual(frontierContrastGroups(frontier(['beta','alpha','closed','alpha','gamma']),attempts,pending),['alpha']);
   attempts.push('alpha');
-  assert.deepEqual(frontierContrastGroups(['alpha','beta'],attempts,pending),[]);
-  // A newly discovered frontier group becomes eligible without a fixed catalogue.
+  assert.deepEqual(frontierContrastGroups(frontier(['alpha','beta']),attempts,pending),[]);
   attempts.push('gamma');
-  assert.deepEqual(frontierContrastGroups(['gamma','alpha'],attempts,pending),['gamma']);
+  assert.deepEqual(frontierContrastGroups(frontier(['gamma','alpha']),attempts,pending),['gamma']);
   assert.deepEqual(frontierContrastGroups([],attempts,pending),[]);
 });
 test('contrast nomination preserves caller order and works with arbitrary group identity',()=>{
   const a=Symbol(), b=Symbol();
-  assert.deepEqual(frontierContrastGroups([b,a,b],[a,b],[a,b]),[b,a]);
-  assert.deepEqual(frontierContrastGroups([a],[a],[]),[]);
+  assert.deepEqual(frontierContrastGroups(frontier([b,a,b]),[a,b],[a,b]),[b,a]);
+  assert.deepEqual(frontierContrastGroups(frontier([a]),[a],[]),[]);
+});
+test('distinct surviving tradeoffs earn further refinement after interleaved coverage',()=>{
+  const rows=[{group:'a',response:1},{group:'a',response:2}];
+  assert.deepEqual(frontierContrastGroups(rows,['a','a'],['a','b']),[]);
+  assert.deepEqual(frontierContrastGroups(rows,['a','a','b'],['a','b']),['a']);
+  assert.deepEqual(frontierContrastGroups(rows,['a','a','b','a'],['a','b']),[]);
+  const duplicate=[rows[0],rows[0]];
+  assert.deepEqual(frontierContrastGroups(duplicate,['a','a','b'],['a','b']),[]);
+  assert.deepEqual(frontierContrastGroups(rows.slice(1),['a','a','b'],['a','b']),[]);
 });
