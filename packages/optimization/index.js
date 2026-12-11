@@ -667,6 +667,13 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
   const baseBoxes=uncoveredParetoBoxes(frontier,dimensions);
   const baseGain=prepareParetoGain(baseBoxes,dimensions);
   const firstValues=actions.map(first=>bayesianProbeValue(baseGain(first.axes),first.cost));
+  // A future decision may incur additional computation that the already
+  // completed current decision does not. Keep first and second costs distinct.
+  const secondCosts=actions.map(action=>action.cost+(action.continuationCost??0));
+  if(actions.some(action=>action.continuationCost!==undefined &&
+    (!Number.isFinite(action.continuationCost)||action.continuationCost<0)))
+    throw new RangeError('Invalid continuation cost');
+  const secondValues=firstValues.map((value,i)=>value-(actions[i].continuationCost??0));
   const pairs=actions.map((first,i)=>actions.map((second,j)=>
     i===j?null:second.axes.map((_,k)=>covariance(i,j,k))));
   // For independent actions, conditioning on the first probe does not
@@ -676,7 +683,7 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
   // Evaluate correlated actions before independent upper bounds. Within
   // the independent set, a descending bound makes the first strict
   // rejection sufficient to skip all remaining integrations.
-  const order=firstValues.map((_,i)=>i).sort((a,b)=>firstValues[b]-firstValues[a] || a-b);
+  const order=secondValues.map((_,i)=>i).sort((a,b)=>secondValues[b]-secondValues[a] || a-b);
   const correlatedOrder=independent.map((row,i)=>order.filter(j=>j!==i && !row[j]));
   const independentOrder=independent.map(row=>order.filter(j=>row[j]));
   // Accumulate in the final-resolution units; doubling rescales by an exact
@@ -712,25 +719,25 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
           // Censoring reveals only the first survival channel. Zero
           // covariance in that channel leaves all second marginals intact.
           if(censored && pairs[i][j][0]===0) {
-            best=Math.max(best,firstValues[j]);
+            best=Math.max(best,secondValues[j]);
             continue;
           }
           const axes=second.axes.map((axis,k)=>{
             if(censored && k!==0) return axis;
             return conditionalGaussian(axis,first.axes[k],pairs[i][j][k],values[k],censored?0:undefined);
           });
-          best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
+          best=Math.max(best,bayesianProbeValue(evaluate(axes),secondCosts[j]));
         }
         for(const j of independentOrder[i]) {
           // The unchanged frontier makes this upper bound exact.
           if(unchanged) {
-            best=Math.max(best,firstValues[j]);
+            best=Math.max(best,secondValues[j]);
             break;
           }
           // Retain the existing floating-point safety margin.
-          if(firstValues[j] < best -
-            64*Number.EPSILON*Math.max(1,Math.abs(firstValues[j]),Math.abs(best))) break;
-          best=Math.max(best,bayesianProbeValue(evaluate(actions[j].axes),actions[j].cost));
+          if(secondValues[j] < best -
+            64*Number.EPSILON*Math.max(1,Math.abs(secondValues[j]),Math.abs(best))) break;
+          best=Math.max(best,bayesianProbeValue(evaluate(actions[j].axes),secondCosts[j]));
         }
         if(censored) censoredContinuation[i]=best;
         sums[i]+=best/total;
@@ -756,7 +763,7 @@ export function* twoStepParetoValuesSteps(frontier, actions, covariance, fantasy
  * numerical sign decision. This is NOT an error bound or stop certificate.
  * An unresolved boundary is reported explicitly, never silently stopped.
  */
-export function* twoStepParetoRefinementSteps(frontier, actions, covariance, options) {
+export function* twoStepParetoRefinementSteps(frontier, actions, covariance, options, onStage) {
   const {initialFantasyCount,maxFantasyCount,absoluteTolerance,observationMode}=options;
   if (!Number.isSafeInteger(initialFantasyCount) || initialFantasyCount<2 || initialFantasyCount%2 ||
       !Number.isSafeInteger(maxFantasyCount) || maxFantasyCount<4*initialFantasyCount ||
@@ -789,7 +796,10 @@ export function* twoStepParetoRefinementSteps(frontier, actions, covariance, opt
       stable && bestNet<-absoluteTolerance?'stop-supported':'unresolved';
     history.push({fantasyCount:count,maxAbsoluteChange:change,bestNet});
     result={status,values:stage,fantasyCount:count,history,bestIndex,rankingStable,optimalityCertified:false};
-    if(status!=='unresolved') return result;
+    // A consumer may retain the latest complete stage on cancellation.
+    onStage?.({...result,history:[...history]});
+    if(status==='stop-supported' || status==='probe-supported' &&
+      (!options.resolveRanking || rankingStable)) return result;
     previous=stage;
     previousChange=change;
   }

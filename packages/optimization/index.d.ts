@@ -88,13 +88,13 @@ export function bayesianProbeValue(expectedGain: number, cost: number): number;
 export function prepareParetoGain(boxes: readonly ParetoBox[], dimensions: number): (channels: readonly GaussianUtilityAxis[]) => number;
 
 export function conditionalGaussian(second: GaussianUtilityAxis, first: GaussianUtilityAxis, covariance: number, observation: number, lowerBound?: number): GaussianUtilityAxis;
-export interface ParetoLookaheadAction { axes: readonly GaussianUtilityAxis[]; cost: number }
+export interface ParetoLookaheadAction { axes: readonly GaussianUtilityAxis[]; cost: number; continuationCost?: number }
 export interface ParetoLookaheadValue { oneStep: number; continuation: number; net: number }
 export function twoStepParetoValuesSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, fantasyCount?: number, observationMode?: 'exact' | 'first-survival-censored'): Generator<void, ParetoLookaheadValue[], unknown>;
 
-export interface ParetoRefinementOptions { initialFantasyCount: number; maxFantasyCount: number; absoluteTolerance: number; observationMode: 'exact' | 'first-survival-censored' }
+export interface ParetoRefinementOptions { initialFantasyCount: number; maxFantasyCount: number; absoluteTolerance: number; observationMode: 'exact' | 'first-survival-censored'; resolveRanking?: boolean }
 export interface ParetoRefinementResult { status: 'no-actions' | 'probe-supported' | 'stop-supported' | 'unresolved'; values: ParetoLookaheadValue[]; fantasyCount: number; history: {fantasyCount: number; maxAbsoluteChange: number | null; bestNet: number}[]; bestIndex: number | null; rankingStable: boolean; optimalityCertified: false }
-export function twoStepParetoRefinementSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, options: ParetoRefinementOptions): Generator<void, ParetoRefinementResult, unknown>;
+export function twoStepParetoRefinementSteps(frontier: readonly (readonly number[])[], actions: readonly ParetoLookaheadAction[], covariance: (first: number, second: number, axis: number) => number, options: ParetoRefinementOptions, onStage?: (result: ParetoRefinementResult) => void): Generator<void, ParetoRefinementResult, unknown>;
 
 /** Upper bound with one optional second action, given a remaining-utility ceiling and minimum second cost. */
 export function twoStepNetUpperBound(remainingUtility: number, expectedGain: number, firstCost: number, cheapestSecondCost: number): number;

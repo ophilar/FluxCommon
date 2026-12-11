@@ -155,3 +155,28 @@ test('five-axis continuation preserves permutation-equivalent values and exact u
       assert.ok(Math.abs(result[0].continuation-Math.max(0,...result.slice(1).map(v=>v.oneStep)))<1e-14);
   }
 });
+
+
+test('future decision computation is charged only to continuation',()=>{
+  const actions=[{axes:[axis(.8,0)],cost:.01},{axes:[axis(.9,0)],cost:.01}];
+  const initial=finish(twoStepParetoValuesSteps([[.5]],actions,()=>0));
+  const charged=finish(twoStepParetoValuesSteps([[.5]],actions.map(a=>({...a,continuationCost:.2})),()=>0));
+  assert.equal(initial[0].oneStep,charged[0].oneStep);
+  assert.ok(initial[0].continuation>0);
+  assert.equal(charged[0].continuation,0);
+  assert.throws(()=>finish(twoStepParetoValuesSteps([], [{...actions[0],continuationCost:-1}],()=>0)),RangeError);
+});
+
+test('ranking refinement retains complete stages and does not repeat equal-action fantasies',()=>{
+  const actions=[{axes:[axis(.8,0)],cost:.01},{axes:[axis(.8,0)],cost:.01}];
+  const options={initialFantasyCount:4,maxFantasyCount:32,absoluteTolerance:.001,observationMode:'exact'};
+  const ordinary=finish(twoStepParetoRefinementSteps([[.5]],actions,()=>0,options));
+  const stages=[];
+  const refined=finish(twoStepParetoRefinementSteps([[.5]],actions,()=>0,{...options,resolveRanking:true},s=>stages.push(s)));
+  assert.equal(ordinary.fantasyCount,16);
+  assert.equal(refined.fantasyCount,32);
+  assert.equal(refined.status,'probe-supported');
+  assert.equal(refined.rankingStable,false);
+  assert.deepEqual(stages.map(s=>s.history.length),[1,2,3,4]);
+  assert.deepEqual(refined.values,ordinary.values);
+});

@@ -182,3 +182,8 @@ Inspiration: [encbench search](https://github.com/scottlaird/videoencoder/blob/9
 ### Ordered exact continuation evaluation (experimental)
 
 JS 0.9.8 evaluates correlated second actions before independent actions ordered by their existing unconditional upper bound. It stops independent integration when the remaining ordered bounds are strictly below the best continuation with the existing numerical margin. Dominated and zero-volume fantasies reuse the incumbent integral; unchanged independent marginals reuse their exact one-step value. Censored events with zero survival-channel cross covariance likewise preserve all second-action marginals. The action space, quadrature sequence, accumulation order and objective remain unchanged. Python distribution identity advances to 0.7.4. Runtime and consumer equivalence qualification are required before changing consumer pins.
+
+
+### Continuation-only computation and numerical ranking
+
+JS 0.9.9 optionally charges a nonnegative `continuationCost` on a second action, never its first-step utility. This permits a consumer to account for the expected cost of its next optimization decision without charging already-sunk computation again. The default action and refinement behavior is unchanged. `resolveRanking` continues positive-sign refinement while the ranking remains unresolved, up to the existing numerical limit; an optional stage callback reports only complete nested stages, permitting a caller to stop refinement on its own measured compute budget. Numerical stability remains distinct from a convergence certificate. Python distribution advances to 0.7.5.
