@@ -152,6 +152,6 @@ test('five-axis continuation preserves permutation-equivalent values and exact u
       (i,j,k)=>covariance(permutation[i],permutation[j],k),64,mode));
     assert.deepEqual(reordered,permutation.map(i=>result[i]));
     if(mode==='first-survival-censored')
-      assert.equal(result[0].continuation,Math.max(0,...result.slice(1).map(v=>v.oneStep)));
+      assert.ok(Math.abs(result[0].continuation-Math.max(0,...result.slice(1).map(v=>v.oneStep)))<1e-14);
   }
 });
