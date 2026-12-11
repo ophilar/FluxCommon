@@ -12,12 +12,7 @@ from uuid import UUID
 
 import optuna
 
-
-def stream_sha256(stream):
-    digest = sha256()
-    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-        digest.update(chunk)
-    return digest.hexdigest()
+from .artifacts import stream_sha256 as stream_sha256
 
 
 def verify_checkpoint(store, artifact_id, expected_digest):
