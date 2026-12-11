@@ -131,3 +131,27 @@ test('perfect-information ceiling bounds optional continuation without observing
   assert.equal(positiveGainUpperBound(0,0,.1),0);
   assert.throws(()=>positiveGainUpperBound(1,1.1,0),RangeError);
 });
+
+
+test('five-axis continuation preserves permutation-equivalent values and exact unchanged-frontier bounds',()=>{
+  const rate=(mean,sd)=>({mean,sd,transform:'survival'});
+  const inverse=(mean,sd)=>({mean,sd,transform:'inverse-exp'});
+  const actions=[
+    {axes:[rate(1,0),axis(.9,.1),axis(.9,.1),inverse(.3,.1),inverse(.2,.1)],cost:.01},
+    {axes:[rate(-.7,.2),axis(.9,.1),axis(.8,.1),inverse(.5,.1),inverse(.4,.1)],cost:.02},
+    {axes:[rate(-.3,.2),axis(.7,.1),axis(.7,.1),inverse(.4,.1),inverse(.6,.1)],cost:.01},
+    {axes:[rate(-.4,.2),axis(.8,.1),axis(.9,.1),inverse(.1,.1),inverse(.2,.1)],cost:.015},
+  ];
+  const frontier=[[.2,.8,.8,.5,.5],[.4,.6,.7,.6,.6]];
+  const covariance=(i,j,k)=>k!==0&&((i===0&&j===1)||(i===1&&j===0))?.005:
+    (i===1&&j===2)||(i===2&&j===1)?(k===0?.02:.005):0;
+  const permutation=[3,1,0,2];
+  for(const mode of ['exact','first-survival-censored']) {
+    const result=finish(twoStepParetoValuesSteps(frontier,actions,covariance,64,mode));
+    const reordered=finish(twoStepParetoValuesSteps(frontier,permutation.map(i=>actions[i]),
+      (i,j,k)=>covariance(permutation[i],permutation[j],k),64,mode));
+    assert.deepEqual(reordered,permutation.map(i=>result[i]));
+    if(mode==='first-survival-censored')
+      assert.equal(result[0].continuation,Math.max(0,...result.slice(1).map(v=>v.oneStep)));
+  }
+});

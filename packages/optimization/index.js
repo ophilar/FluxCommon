@@ -673,6 +673,12 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
   // change the second marginal. A growing frontier can only decrease its
   // gain. Its unconditional one-step value is therefore an upper bound.
   const independent=pairs.map(row=>row.map(pair=>pair!==null && pair.every(value=>value===0)));
+  // Evaluate correlated actions before independent upper bounds. Within
+  // the independent set, a descending bound makes the first strict
+  // rejection sufficient to skip all remaining integrations.
+  const order=firstValues.map((_,i)=>i).sort((a,b)=>firstValues[b]-firstValues[a] || a-b);
+  const correlatedOrder=independent.map((row,i)=>order.filter(j=>j!==i && !row[j]));
+  const independentOrder=independent.map(row=>order.filter(j=>row[j]));
   // Accumulate in the final-resolution units; doubling rescales by an exact
   // power of two. The fixed-resolution path keeps the original summation order.
   const sums=actions.map(()=>0);
@@ -693,21 +699,38 @@ function* lookaheadStageValues(frontier, actions, covariance, counts, observatio
           sums[i]+=censoredContinuation[i]/total;
           continue;
         }
-        const evaluate=censored?baseGain:prepareParetoGain(subtractParetoPoint(baseBoxes,
-          first.axes.map((axis,k)=>utilityCoordinate(axis,values[k])),dimensions),dimensions);
+        const boxes=censored?baseBoxes:subtractParetoPoint(baseBoxes,
+          first.axes.map((axis,k)=>utilityCoordinate(axis,values[k])),dimensions);
+        // A dominated or zero-volume fantasy leaves the original boxes
+        // untouched. Reuse the compiled integral rather than rebuilding it.
+        const unchanged=boxes===baseBoxes || (boxes.length===baseBoxes.length &&
+          boxes.every((box,k)=>box===baseBoxes[k]));
+        const evaluate=unchanged?baseGain:prepareParetoGain(boxes,dimensions);
         let best=0;
-        for(let j=0;j<actions.length;j++) {
-          if(i===j) continue;
+        for(const j of correlatedOrder[i]) {
           const second=actions[j];
-          // Leave a floating-point safety margin: the mathematical bound
-          // is exact, but separate box integrations have rounding error.
-          if(independent[i][j] && firstValues[j] < best -
-            64*Number.EPSILON*Math.max(1,Math.abs(firstValues[j]),Math.abs(best))) continue;
+          // Censoring reveals only the first survival channel. Zero
+          // covariance in that channel leaves all second marginals intact.
+          if(censored && pairs[i][j][0]===0) {
+            best=Math.max(best,firstValues[j]);
+            continue;
+          }
           const axes=second.axes.map((axis,k)=>{
             if(censored && k!==0) return axis;
             return conditionalGaussian(axis,first.axes[k],pairs[i][j][k],values[k],censored?0:undefined);
           });
           best=Math.max(best,bayesianProbeValue(evaluate(axes),second.cost));
+        }
+        for(const j of independentOrder[i]) {
+          // The unchanged frontier makes this upper bound exact.
+          if(unchanged) {
+            best=Math.max(best,firstValues[j]);
+            break;
+          }
+          // Retain the existing floating-point safety margin.
+          if(firstValues[j] < best -
+            64*Number.EPSILON*Math.max(1,Math.abs(firstValues[j]),Math.abs(best))) break;
+          best=Math.max(best,bayesianProbeValue(evaluate(actions[j].axes),actions[j].cost));
         }
         if(censored) censoredContinuation[i]=best;
         sums[i]+=best/total;
