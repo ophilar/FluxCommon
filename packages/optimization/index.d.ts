@@ -63,6 +63,8 @@ export interface AcquisitionScore {
 }
 /** Tier is a nonnegative integer; use -Infinity for zero log-probability and Infinity for unknown cost. */
 export function prefersAcquisition(candidate: AcquisitionScore, incumbent: AcquisitionScore | undefined, discovery: boolean): boolean;
+/** Nominate initial and evidence-earned further contrasts; attempts are chronological. */
+export function frontierContrastGroups<T, R>(frontierResponses: Iterable<{group:T; response:R}>, attemptedGroups: Iterable<T>, pendingGroups: Iterable<T>): T[];
 export interface WarmStartSeed { candidateKey: string; probeWallMs: number }
 export function selectWarmStart<T, S extends WarmStartSeed>(seeds: readonly S[], eligible: ReadonlyMap<string, T>, availableMs: (point: T) => number, admit: (seed: S) => boolean): {point: T; expectedProbeMs: number} | undefined;
 
