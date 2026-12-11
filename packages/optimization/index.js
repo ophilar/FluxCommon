@@ -289,6 +289,19 @@ export function prefersAcquisition(candidate, incumbent, discovery) {
 /** Select the first ordered warm-start coordinate admitted by the caller's
  * current legal domain, evidence policy and time budget. Return parameters
  * and an estimated cost only: a warm start always requires fresh evaluation. */
+/**
+ * A single measured frontier member supplies no within-group contrast.
+ * Nominate groups with one attempted coordinate and a remaining legal probe.
+ * Group identity, measured frontier, feasibility and coordinate selection
+ * belong to the caller. This is acquisition only: never resolve an omission.
+ */
+export function frontierContrastGroups(frontierGroups, attemptedGroups, pendingGroups) {
+  const counts = new Map();
+  for (const group of attemptedGroups) counts.set(group, (counts.get(group) ?? 0) + 1);
+  const pending = new Set(pendingGroups);
+  return [...new Set(frontierGroups)].filter(group => counts.get(group) === 1 && pending.has(group));
+}
+
 export function selectWarmStart(seeds, eligible, availableMs, admit) {
   for (const seed of seeds) {
     if (!admit(seed) || !eligible.has(seed.candidateKey)) continue;

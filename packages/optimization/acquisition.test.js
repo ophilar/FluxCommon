@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {logCostAwareImprovement,prefersAcquisition,selectWarmStart} from './index.js';
+import {logCostAwareImprovement,prefersAcquisition,selectWarmStart,frontierContrastGroups} from './index.js';
 const score=(patch={})=>({tier:0,logProbability:-1,logGain:-5,burden:.8,seconds:2,preference:.5,...patch});
 test('log acquisition distinguishes tiny improvement probabilities and prices measured cost',()=>{
   assert.equal(logCostAwareImprovement(0,-1,-2,1),-Infinity);
@@ -34,4 +34,23 @@ test('warm starts admit only ordered legal and budget-compatible coordinates',()
     {candidateKey:'c',probeWallMs:100,same:true,oldScore:99}];
   assert.deepEqual(selectWarmStart(seeds,candidates,()=>100,s=>s.same),{point:{id:'c'},expectedProbeMs:100});
   assert.equal(selectWarmStart(seeds,candidates,()=>99,s=>s.same),undefined);
+});
+
+test('frontier contrasts interleave discovery with a measured second coordinate',()=>{
+  const attempts=['alpha','beta','beta','failed','closed'];
+  const pending=['alpha','beta','gamma','failed'];
+  // The caller supplies only measured, eligible frontier groups.
+  assert.deepEqual(frontierContrastGroups(['beta','alpha','closed','alpha','gamma'],attempts,pending),['alpha']);
+  // A second attempt ends the mandatory contrast even if it failed.
+  attempts.push('alpha');
+  assert.deepEqual(frontierContrastGroups(['alpha','beta'],attempts,pending),[]);
+  // A newly discovered frontier group becomes eligible without a fixed catalogue.
+  attempts.push('gamma');
+  assert.deepEqual(frontierContrastGroups(['gamma','alpha'],attempts,pending),['gamma']);
+  assert.deepEqual(frontierContrastGroups([],attempts,pending),[]);
+});
+test('contrast nomination preserves caller order and works with arbitrary group identity',()=>{
+  const a=Symbol(), b=Symbol();
+  assert.deepEqual(frontierContrastGroups([b,a,b],[a,b],[a,b]),[b,a]);
+  assert.deepEqual(frontierContrastGroups([a],[a],[]),[]);
 });

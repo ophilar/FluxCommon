@@ -124,7 +124,7 @@ const operations = new Map([
   ...['decideOptimizationStopping','isOptimizationSearchComplete','dispatchBudgetBlock',
     'boundedExpectedImprovement','logBoundedExpectedImprovement','logNormalCdf',
     'lowerBoundGaussianUpdate','paretoEnvelope','normalizedParetoGap','paretoCoverGap',
-    'softWithinGroupSlope','logCostAwareImprovement','gaussianRectangleProbability',
+    'softWithinGroupSlope','frontierContrastGroups','logCostAwareImprovement','gaussianRectangleProbability',
     'gaussianNoveltyUpper','gaussianRectangleLogProbability','binaryDecisionEntropy',
     'uncoveredParetoBoxes','gaussianAxisIntegral','expectedParetoGain','bayesianProbeValue','proposeThresholdProbe'].map(name=>[name,shared[name]]),
   ['fitGaussian',fitGaussian],
