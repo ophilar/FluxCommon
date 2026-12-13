@@ -39,3 +39,22 @@ test('dispatch uses fresh wall time and preserves unknown-cost exploration', () 
   assert.equal(dispatchBudgetBlock(579), undefined);
   assert.equal(dispatchBudgetBlock(0), 'deadline');
 });
+
+test('complete catalogue evidence takes precedence over operational stop flags', () => {
+  for (const flags of [
+    {searchTimedOut: true},
+    {noProbeFitsRemainingBudget: true},
+    {searchTimedOut: true, noProbeFitsRemainingBudget: true},
+  ]) {
+    const exhausted = decideOptimizationStopping({...input, ...flags, resolvedCount: 10});
+    assert.deepEqual(exhausted, {shouldStop: true, reason: 'catalogue-exhausted', optimalityCertified: false, certification: 'catalogue-only'});
+    assert.equal(isOptimizationSearchComplete(exhausted), true);
+    const partial = decideOptimizationStopping({...input, ...flags});
+    assert.equal(partial.reason, flags.searchTimedOut ? 'operational-budget' : 'no-probe-fits-remaining-budget');
+    assert.equal(isOptimizationSearchComplete(partial), false);
+    const certified = decideOptimizationStopping({...input, ...flags, resolvedCount: 10,
+      calibratedOptimalityGapUpperBound: 0, optimalityGapTolerance: 0});
+    assert.equal(certified.reason, 'near-optimal-certified');
+    assert.equal(certified.optimalityCertified, true);
+  }
+});

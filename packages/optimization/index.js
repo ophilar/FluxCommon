@@ -17,6 +17,9 @@ export function decideOptimizationStopping(input) {
   if (hasCalibratedBound && bound <= tolerance) {
     return { shouldStop: true, reason: 'near-optimal-certified', optimalityCertified: true, certification: 'calibrated-bound' }
   }
+  if (input.resolvedCount === input.catalogueSize) {
+    return { shouldStop: true, reason: 'catalogue-exhausted', optimalityCertified: false, certification: 'catalogue-only' }
+  }
   if (input.searchTimedOut) {
     return { shouldStop: true, reason: 'operational-budget', optimalityCertified: false, certification: 'operational-only' }
   }
@@ -31,9 +34,6 @@ export function decideOptimizationStopping(input) {
   }
   if (input.noPredictedFeasibleCoordinate && input.resolvedCount < input.catalogueSize) {
     return { shouldStop: true, reason: 'no-predicted-feasible-coordinate', optimalityCertified: false, certification: 'not-available' }
-  }
-  if (input.resolvedCount === input.catalogueSize) {
-    return { shouldStop: true, reason: 'catalogue-exhausted', optimalityCertified: false, certification: 'catalogue-only' }
   }
   return { shouldStop: false, reason: 'unresolved-measurements', optimalityCertified: false, certification: 'not-available' }
 }
