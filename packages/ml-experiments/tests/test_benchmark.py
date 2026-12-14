@@ -34,3 +34,21 @@ class BenchmarkTest(unittest.TestCase):
             run_benchmark("base", "a" * 64, {"a": 1}, lambda n: {"wall_seconds": 1})
         with self.assertRaises(ZeroDivisionError):
             run_benchmark("base", "a" * 64, {"a": 0}, lambda n: {"x": 1/n})
+
+    def test_publication_survives_later_failure_and_stops_on_publish_error(self):
+        published = {}
+        with self.assertRaises(ZeroDivisionError):
+            run_benchmark("base", "a" * 64, {"a": 2, "b": 0},
+                          lambda n: {"x": 1/n}, publish=published.__setitem__)
+        self.assertEqual(list(published), ["a"])
+        self.assertEqual(published["a"].metrics["x"], 0.5)
+        evaluated = []
+        def evaluate(n):
+            evaluated.append(n)
+            return {"x": n}
+        def reject(case, result):
+            raise OSError("publication failed")
+        with self.assertRaisesRegex(OSError, "publication failed"):
+            run_benchmark("base", "a" * 64, {"a": 1, "b": 2},
+                          evaluate, publish=reject)
+        self.assertEqual(evaluated, [1])

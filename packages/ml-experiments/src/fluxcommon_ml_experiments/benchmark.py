@@ -20,12 +20,15 @@ class PairedComparison:
 
 
 def run_benchmark(candidate: str, protocol_sha256: str, workloads: Mapping[str, T],
-                  evaluate: Callable[[T], Mapping[str, float]]) -> dict[str, Evaluation]:
+                  evaluate: Callable[[T], Mapping[str, float]], *,
+                  publish: Callable[[str, Evaluation], None] | None = None) -> dict[str, Evaluation]:
     """Evaluate each caller-owned case once; wall time includes evaluator work.
 
     Encode repetitions in case IDs and bind workloads, environment, timing
     scope, metrics and reference inputs in the protocol. GPU evaluators must
     synchronize before returning. No warmup, retry or budget is implicit.
+    When supplied, publish receives each validated result before the next case;
+    publication failures propagate. Persistence and resume remain caller-owned.
     """
     if not workloads or any(not case.strip() for case in workloads):
         raise ValueError("Benchmark requires nonblank workload identities")
@@ -38,8 +41,11 @@ def run_benchmark(candidate: str, protocol_sha256: str, workloads: Mapping[str, 
         elapsed = perf_counter() - started
         if "wall_seconds" in metrics:
             raise ValueError("wall_seconds is reserved for runner timing")
-        results[case] = Evaluation(candidate, protocol_sha256,
-                                   {**metrics, "wall_seconds": elapsed})
+        result = Evaluation(candidate, protocol_sha256,
+                            {**metrics, "wall_seconds": elapsed})
+        if publish is not None:
+            publish(case, result)
+        results[case] = result
     return results
 
 
