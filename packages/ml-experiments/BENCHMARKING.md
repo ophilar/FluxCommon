@@ -66,3 +66,15 @@ resource scheduling, storage and automatic triggers are subsequent integration
 work, not claims of this first API.
 
 Run the package's existing unittest discovery to verify the new API.
+
+## Automatic first workload
+
+The existing package unittest discovery runs `test_calibration_benchmark.py`.
+It compares the production recall-constrained threshold selector with a direct
+exhaustive labeled-score oracle on 12 deterministic synthetic workloads at
+three sizes and two recall floors. Cutoff and precision must agree exactly.
+The JSON timing summary is diagnostic, not a speed gate or reusable production
+receipt; it includes threshold-count construction and uses a single run per
+case. No hardware-independent speedup is asserted. Actual deployment,
+resource qualification, repeated paired timing and ledger ingestion remain
+consumer-owned. The existing package build script already invokes discovery.
