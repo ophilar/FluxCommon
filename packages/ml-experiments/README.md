@@ -2,6 +2,8 @@
 
 An initial dependency-free harness for verifying partition integrity and comparing measured candidate results across model families.
 
+See [universal benchmarking](BENCHMARKING.md) for matched workload evaluation and the integration plan.
+
 ## Setup and verification
 
 From the repository root, with Python 3.10 or later:
