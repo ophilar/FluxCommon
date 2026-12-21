@@ -35,10 +35,11 @@ export function covarianceToCorrelation(covariance) {
   const scale=covariance.map((row,i)=>Math.sqrt(Math.max(0,row[i])))
   const correlation=Array.from({length:n},()=>Array(n).fill(0))
   for (let i=0;i<n;i++) for (let j=0;j<n;j++) {
-    if (scale[i]===0 || scale[j]===0) {
+    if (i===j) correlation[i][j]=1
+    else if (scale[i]===0 || scale[j]===0) {
       const tolerance=Number.EPSILON*128*Math.max(1,Math.abs(covariance[i][j]))
       if (Math.abs(covariance[i][j])>tolerance) return undefined
-      correlation[i][j]=i===j?1:0
+      correlation[i][j]=0
     } else correlation[i][j]=covariance[i][j]/(scale[i]*scale[j])
   }
   return correlation
@@ -61,8 +62,10 @@ function choleskyCorrelation(correlation, dimensions) {
   const lower=Array.from({length:dimensions},()=>Array(dimensions).fill(0))
   for(let i=0;i<dimensions;i++) for(let j=0;j<=i;j++) {
     const residual=correlation[i][j]-lower[i].slice(0,j).reduce((sum,value,k)=>sum+value*lower[j][k],0)
-    if(i===j){ if(residual<0)return undefined; lower[i][j]=Math.sqrt(residual) }
-    else if(lower[j][j]===0){ if(Math.abs(residual)>Number.EPSILON*64)return undefined; lower[i][j]=0 }
+    // Allow only term-count-scaled rounding error at a rank-deficient pivot.
+    const tolerance=Number.EPSILON*8*(j+1)
+    if(i===j){ if(residual < -tolerance)return undefined; lower[i][j]=Math.sqrt(Math.max(0,residual)) }
+    else if(lower[j][j]===0){ if(Math.abs(residual)>tolerance)return undefined; lower[i][j]=0 }
     else lower[i][j]=residual/lower[j][j]
   }
   return lower
@@ -137,21 +140,33 @@ export function evaluateJointGaussianPayoff({
     Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),n)
   if (!lower) return undefined
   let rawGain=0, meaningfulGain=0, meaningfulProbability=0, feasibleProbability=0, scenarios=0
-  let rawSecondMoment=0, meaningfulSecondMoment=0
+  let rawMean=0, rawSumSquares=0, meaningfulMean=0, meaningfulSumSquares=0
   const monteCarlo=integrationMethod==='monte-carlo'
+  const estimateStandardError=monteCarlo && sampleCount>1
   const visit=(z,weight)=>{
     scenarios++
     const draw=lower.map((row,i)=>channels[i].mean+channels[i].sd*row.reduce((sum,value,j)=>sum+value*z[j],0))
     const outcome=payoff(draw)
-    if (outcome===undefined) return
-    const {gain,meaningful}=outcome
-    feasibleProbability+=weight
-    rawGain+=weight*gain
-    if (monteCarlo) rawSecondMoment+=weight*gain*gain
-    if (trackMeaningful && meaningful){
-      meaningfulProbability+=weight
-      meaningfulGain+=weight*gain
-      if (monteCarlo) meaningfulSecondMoment+=weight*gain*gain
+    const gain=outcome===undefined?0:outcome.gain
+    const meaningful=trackMeaningful && outcome?.meaningful
+    if (outcome!==undefined) {
+      feasibleProbability+=weight
+      rawGain+=weight*gain
+      if (meaningful){
+        meaningfulProbability+=weight
+        meaningfulGain+=weight*gain
+      }
+    }
+    if (estimateStandardError) {
+      // Welford's sample variance includes infeasible draws as zero payoff.
+      const rawDelta=gain-rawMean
+      rawMean+=rawDelta/scenarios
+      rawSumSquares+=rawDelta*(gain-rawMean)
+      if (trackMeaningful){
+        const value=meaningful?gain:0, delta=value-meaningfulMean
+        meaningfulMean+=delta/scenarios
+        meaningfulSumSquares+=delta*(value-meaningfulMean)
+      }
     }
   }
   if (monteCarlo){
@@ -164,13 +179,14 @@ export function evaluateJointGaussianPayoff({
     }
     quadrature([],1)
   }
-  const monteCarloStandardError=monteCarlo ? {
-    rawGain:Math.sqrt(Math.max(0,rawSecondMoment-rawGain*rawGain)/sampleCount),
-    ...(trackMeaningful?{meaningfulGain:Math.sqrt(Math.max(0,meaningfulSecondMoment-meaningfulGain*meaningfulGain)/sampleCount)}:{}),
+  const standardError=sumSquares=>Math.sqrt(Math.max(0,sumSquares)/(sampleCount*(sampleCount-1)))
+  const monteCarloStandardError=estimateStandardError ? {
+    rawGain:standardError(rawSumSquares),
+    ...(trackMeaningful?{meaningfulGain:standardError(meaningfulSumSquares)}:{}),
   } : undefined
   return {expectedRawGain:rawGain,feasibleProbability:Math.min(1,feasibleProbability),scenarios,
     ...(trackMeaningful?{expectedMeaningfulGain:meaningfulGain,meaningfulProbability:Math.min(1,meaningfulProbability)}:{}),
-    ...(monteCarlo?{monteCarloStandardError}:{})}
+    ...(estimateStandardError?{monteCarloStandardError}:{})}
 }
 
 /** Deterministic hypervolume improvement over disjoint uncovered Pareto boxes. */

@@ -134,6 +134,7 @@ export function evaluateJointGaussianPayoff(options: {
 }): {
   expectedRawGain: number; expectedMeaningfulGain?: number; feasibleProbability: number;
   meaningfulProbability?: number; scenarios: number;
+  /** Present only for Monte Carlo integration with at least two samples. */
   monteCarloStandardError?: {rawGain: number; meaningfulGain?: number};
 } | undefined;
 export function paretoHypervolume(frontier: readonly {x: number; y: number}[]): number;

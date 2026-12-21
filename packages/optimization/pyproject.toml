@@ -14,4 +14,4 @@ packages = ["fluxcommon_optimization"]
 package-dir = {fluxcommon_optimization = "."}
 
 [tool.setuptools.package-data]
-fluxcommon_optimization = ["index.js", "bridge.mjs", "package.json", "LICENSE"]
+fluxcommon_optimization = ["index.js", "joint-posterior.js", "bridge.mjs", "package.json", "LICENSE"]
