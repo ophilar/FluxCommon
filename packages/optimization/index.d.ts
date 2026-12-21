@@ -117,3 +117,24 @@ export type ThresholdProbeDecision = {passIndex?: number; failIndex?: number} & 
   {reason: 'observed-boundary' | 'unresolved-boundary' | 'nonmonotone-observations'}
 );
 export function proposeThresholdProbe(input: ThresholdProbeInput): ThresholdProbeDecision;
+
+export function estimateJointOutcomeCovariance(observations: readonly (readonly number[])[], axes: readonly string[]): {
+  axes: string[]; observations: number; mean: number[]; covariance: number[][];
+  evidence: 'measured-joint-outcomes'; statisticalCoverage: false;
+} | undefined;
+export function covarianceToCorrelation(covariance: readonly (readonly number[])[]): number[][] | undefined;
+export function evaluateJointGaussianPayoff(options: {
+  channels: readonly {mean: number; sd: number}[];
+  correlation?: readonly (readonly number[])[];
+  covariance?: readonly (readonly number[])[];
+  quadratureOrder?: 2 | 3 | 5;
+  integrationMethod?: 'gauss-hermite' | 'monte-carlo';
+  sampleCount?: number; randomSeed?: string | number; trackMeaningful?: boolean;
+  payoff: (draw: readonly number[]) => {gain: number; meaningful?: boolean} | undefined;
+}): {
+  expectedRawGain: number; expectedMeaningfulGain?: number; feasibleProbability: number;
+  meaningfulProbability?: number; scenarios: number;
+  monteCarloStandardError?: {rawGain: number; meaningfulGain?: number};
+} | undefined;
+export function paretoHypervolume(frontier: readonly {x: number; y: number}[]): number;
+export function marginalHypervolume(point: readonly number[], boxes: readonly ParetoBox[]): number;

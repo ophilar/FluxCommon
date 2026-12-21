@@ -132,7 +132,7 @@ export function paretoEnvelope(points) {
 }
 
 /** Dominated area in the unit x/y square, reference (0,0). */
-function paretoHypervolume(frontier) {
+export function paretoHypervolume(frontier) {
   return frontier.reduce((area, row, i) => area + row.x *
     (row.y - (frontier[i + 1]?.y ?? 0)), 0)
 }
@@ -886,3 +886,5 @@ export function proposeThresholdProbe({size, seed, pending, observations, interp
   }
   return choose(available, pass.index+span*fraction, method);
 }
+
+export { estimateJointOutcomeCovariance, covarianceToCorrelation, evaluateJointGaussianPayoff, marginalHypervolume } from './joint-posterior.js';

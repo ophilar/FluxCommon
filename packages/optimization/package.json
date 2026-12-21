@@ -13,6 +13,7 @@
   },
   "files": [
     "index.js",
+    "joint-posterior.js",
     "index.d.ts",
     "README.md",
     "LICENSE"

@@ -187,3 +187,13 @@ JS 0.9.8 evaluates correlated second actions before independent actions ordered 
 ### Continuation-only computation and numerical ranking
 
 JS 0.9.9 optionally charges a nonnegative `continuationCost` on a second action, never its first-step utility. This permits a consumer to account for the expected cost of its next optimization decision without charging already-sunk computation again. The default action and refinement behavior is unchanged. `resolveRanking` continues positive-sign refinement while the ranking remains unresolved, up to the existing numerical limit; an optional stage callback reports only complete nested stages, permitting a caller to stop refinement on its own measured compute budget. Numerical stability remains distinct from a convergence certificate. Python distribution advances to 0.7.5.
+
+### Correlated posterior payoffs
+
+Use `estimateJointOutcomeCovariance` on complete numeric observations with explicit axes, then
+`evaluateJointGaussianPayoff` with marginal means/standard deviations and a correlation or covariance
+matrix. Integration uses one shared latent standard-normal vector per draw. The callback returns
+the candidate's gain and optional materiality result, or `undefined` for infeasible draws.
+Quadrature and seeded Monte Carlo estimate expectations, not convergence or acceptance.
+The caller owns domains, preference and the decision policy. For deterministic gains,
+`marginalHypervolume` accepts disjoint boxes from `uncoveredParetoBoxes`.
