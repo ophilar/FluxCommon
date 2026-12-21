@@ -27,3 +27,38 @@ test('fixed zero-variance draws preserve exact hypervolume gain', () => {
   assert.equal(result.expectedMeaningfulGain,.3125);
   assert.equal(result.feasibleProbability,1);
 });
+
+test('scaled rank-deficient covariance is accepted but indefinite matrices are rejected', () => {
+  const options={channels:[{mean:0,sd:1},{mean:0,sd:1}],
+    payoff:([x,y])=>({gain:Math.abs(x-y)})};
+  for (const scale of [1,2,3,6,12,18]) {
+    const result=evaluateJointGaussianPayoff({...options,covariance:[[scale,scale],[scale,scale]]});
+    assert.ok(result.expectedRawGain<1e-7);
+    assert.ok(Math.abs(result.feasibleProbability-1)<1e-14);
+  }
+  assert.equal(evaluateJointGaussianPayoff({...options,covariance:[[3,3.01],[3.01,3]]}),undefined);
+  assert.equal(evaluateJointGaussianPayoff({
+    ...options,channels:[...options.channels,options.channels[0]],
+    correlation:[[1,.9,.9],[.9,1,-.9],[.9,-.9,1]],
+  }),undefined);
+});
+
+test('Monte Carlo reports no standard error from one draw and uses sample variance otherwise', () => {
+  const options={channels:[{mean:0,sd:1}],integrationMethod:'monte-carlo',randomSeed:1,trackMeaningful:true};
+  const one=evaluateJointGaussianPayoff({...options,sampleCount:1,payoff:([x])=>({gain:x*x})});
+  assert.ok(Number.isFinite(one.expectedRawGain));
+  assert.equal(Object.hasOwn(one,'monteCarloStandardError'),false);
+  let index=0;
+  const both=evaluateJointGaussianPayoff({...options,sampleCount:2,payoff:()=>({
+    gain:1e12+2*index,meaningful:index++>0,
+  })});
+  assert.equal(both.monteCarloStandardError.rawGain,1);
+  assert.equal(both.monteCarloStandardError.meaningfulGain,(1e12+2)/2);
+  index=0;
+  const censored=evaluateJointGaussianPayoff({...options,sampleCount:2,
+    payoff:()=>index++>0?{gain:4,meaningful:true}:undefined});
+  assert.equal(censored.expectedRawGain,2);
+  assert.equal(censored.feasibleProbability,.5);
+  assert.equal(censored.monteCarloStandardError.rawGain,2);
+  assert.equal(censored.monteCarloStandardError.meaningfulGain,2);
+});
