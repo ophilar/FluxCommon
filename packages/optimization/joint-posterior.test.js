@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
+import { evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
   uncoveredParetoBoxes } from './index.js';
 
 test('joint covariance uses complete observations on explicit axes', () => {
@@ -8,6 +8,89 @@ test('joint covariance uses complete observations on explicit axes', () => {
   assert.deepEqual(fit.covariance,[[1,2],[2,4]]);
   assert.equal(estimateJointOutcomeCovariance([[1,2],[3]],['x','y']),undefined);
 });
+
+const conditionalRows = () => {
+  const rows=[]
+  for(const x of [-1,1]) for(const y of [-1,1]) for(const z of [-1,1])
+    rows.push([x,y,z,10+2*x-3*y+.5*z+2*x*y*z])
+  return rows
+}
+const conditionalAxes=['x','y','z','e']
+const close=(actual,expected,tolerance=1e-10)=>assert.ok(Math.abs(actual-expected)<=tolerance*Math.max(1,Math.abs(expected)),`${actual} != ${expected}`)
+
+test('conditional covariance uses every observed predictor and only paired timing in an analytic full-rank problem',()=>{
+  const rows=[...conditionalRows(),[2,0,0,undefined],[-2,0,0,undefined]]
+  const frozen=Object.freeze(rows.map(row=>Object.freeze(row)))
+  const fit=estimateConditionalJointOutcomeCovariance(frozen,conditionalAxes)
+  assert.equal(fit.status,'available')
+  assert.equal(fit.joint.evidence,'conditional-masked-joint-outcomes')
+  assert.equal(fit.joint.statisticalCoverage,false)
+  assert.equal(fit.observations,10)
+  assert.equal(fit.pairedObservations,8)
+  assert.equal(fit.missingObservations,2)
+  assert.equal(fit.conditional.assumption,'conditional-target-axis-invariant-given-observed-axes')
+  assert.equal(fit.conditional.residualDegreesOfFreedom,4)
+  fit.conditional.coefficients.forEach((beta,i)=>close(beta,[2,-3,.5][i]))
+  close(fit.conditional.residualVariance,8)
+  assert.deepEqual(fit.marginal,estimateJointOutcomeCovariance(rows.map(row=>row.slice(0,3)),conditionalAxes.slice(0,3)))
+  const expected=[[16/9,0,0,32/9],[0,8/9,0,-24/9],[0,0,8/9,4/9],[32/9,-24/9,4/9,(64+72+2)/9+8]]
+  fit.joint.covariance.forEach((row,i)=>row.forEach((value,j)=>close(value,expected[i][j])))
+  fit.joint.mean.forEach((value,i)=>close(value,[0,0,0,10][i]))
+  // The result must be a usable PSD covariance, not merely pairwise estimates.
+  const payoff=evaluateJointGaussianPayoff({channels:conditionalAxes.map(()=>({mean:0,sd:1})),covariance:fit.joint.covariance,
+    integrationMethod:'monte-carlo',sampleCount:32,randomSeed:'conditional-psd',payoff:()=>({gain:1})})
+  assert.equal(payoff.expectedRawGain,1)
+  assert.equal(frozen[8][3],undefined)
+  assert.equal(frozen[0][3],10+2*-1-3*-1+.5*-1+2*-1*-1*-1)
+})
+
+test('complete observations retain the exact existing joint covariance result',()=>{
+  const rows=conditionalRows().slice(0,3)
+  const fit=estimateConditionalJointOutcomeCovariance(rows,conditionalAxes)
+  assert.equal(fit.status,'available')
+  assert.equal(fit.missingObservations,0)
+  assert.equal(fit.conditional,undefined)
+  assert.deepEqual(fit.joint,estimateJointOutcomeCovariance(rows,conditionalAxes))
+})
+
+test('conditional covariance is invariant to independent changes of predictor and timing units',()=>{
+  const rows=[...conditionalRows(),[2,0,0,undefined],[-2,0,0,undefined]]
+  const scales=[1e-9,1e9,1e-3,1e5]
+  const scaled=rows.map(row=>row.map((value,i)=>value===undefined?undefined:value*scales[i]))
+  const a=estimateConditionalJointOutcomeCovariance(rows,conditionalAxes)
+  const b=estimateConditionalJointOutcomeCovariance(scaled,conditionalAxes)
+  assert.equal(b.status,'available')
+  const corrA=covarianceToCorrelation(a.joint.covariance),corrB=covarianceToCorrelation(b.joint.covariance)
+  corrA.forEach((row,i)=>row.forEach((value,j)=>close(corrB[i][j],value)))
+  b.conditional.coefficients.forEach((beta,i)=>close(beta*scales[i]/scales[3],a.conditional.coefficients[i]))
+  close(b.conditional.residualVariance/scales[3]**2,a.conditional.residualVariance)
+})
+
+test('conditional covariance reports unidentifiable timing while retaining all measured predictor evidence',()=>{
+  const sparse=[...conditionalRows().slice(0,4),[2,3,5,undefined]]
+  const fit=estimateConditionalJointOutcomeCovariance(sparse,conditionalAxes)
+  assert.equal(fit.status,'unidentifiable')
+  assert.equal(fit.reason,'insufficient-paired-degrees-of-freedom')
+  assert.equal(fit.joint,undefined)
+  assert.deepEqual(fit.marginal,estimateJointOutcomeCovariance(sparse.map(row=>row.slice(0,3)),conditionalAxes.slice(0,3)))
+  const singular=Array.from({length:8},(_,i)=>[i,2*i,3*i,i+1])
+  singular.push([0,1,2,undefined])
+  const rank=estimateConditionalJointOutcomeCovariance(singular,conditionalAxes)
+  assert.equal(rank.status,'unidentifiable')
+  assert.equal(rank.reason,'rank-deficient-paired-predictors')
+  assert.equal(rank.joint,undefined)
+  assert.equal(rank.marginal.observations,9)
+  const absent=estimateConditionalJointOutcomeCovariance([[1,undefined],[2,undefined]],['x','e'])
+  assert.equal(absent.reason,'insufficient-paired-degrees-of-freedom')
+  assert.deepEqual(absent.marginal.covariance,[[.5]])
+  assert.equal(estimateConditionalJointOutcomeCovariance([[1,undefined]],['x','e']).reason,'insufficient-observed-outcomes')
+})
+
+test('conditional covariance rejects invalid missingness and nonfinite values rather than imputing them',()=>{
+  for(const row of [[undefined,2,3,4],[1,NaN,3,4],[1,2,3,Infinity],[1,2,3,null],[1,2,3]])
+    assert.equal(estimateConditionalJointOutcomeCovariance([row],conditionalAxes),undefined)
+  assert.equal(estimateConditionalJointOutcomeCovariance([[1,2]],['x','x']),undefined)
+})
 
 test('Monte Carlo uses the same latent draw for every correlated output', () => {
   const common={channels:[{mean:0,sd:1},{mean:0,sd:1}],integrationMethod:'monte-carlo',

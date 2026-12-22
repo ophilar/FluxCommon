@@ -10,11 +10,129 @@ export function estimateJointOutcomeCovariance(observations, axes) {
       !Array.isArray(observations) || observations.length < 2 ||
       observations.some(row => !Array.isArray(row) || row.length !== axes.length ||
         row.some(value => !Number.isFinite(value)))) return undefined
+  return measuredOutcomeCovariance(observations, axes)
+}
+
+function measuredOutcomeCovariance(observations, axes) {
   const mean=axes.map((_,axis)=>observations.reduce((sum,row)=>sum+row[axis],0)/observations.length)
   const covariance=mean.map((_,i)=>mean.map((__,j)=>observations.reduce((sum,row)=>sum+
     (row[i]-mean[i])*(row[j]-mean[j]),0)/(observations.length-1)))
   return { axes: [...axes], observations: observations.length, mean, covariance,
     evidence: 'measured-joint-outcomes', statisticalCoverage: false }
+}
+
+const finiteMoments = result => result.mean.every(Number.isFinite) && result.covariance.every(row=>row.every(Number.isFinite))
+
+function vectorNorm(vector, start=0) {
+  let norm=0
+  for(let i=start;i<vector.length;i++) norm=Math.hypot(norm,vector[i])
+  return norm
+}
+
+/** Rank-revealing Householder QR of the centered, column-normalized paired
+ * predictor design. No jitter/ridge creates information in a missing direction. */
+function fitPairedConditional(paired, dimensions, pairedMean) {
+  const columns=Array.from({length:dimensions},(_,axis)=>paired.map(row=>row[axis]-pairedMean[axis]))
+  const scales=columns.map(column=>vectorNorm(column))
+  if(scales.some(scale=>!Number.isFinite(scale)))return {reason:'non-finite-numerical-result'}
+  if(scales.some(scale=>!(scale>0)))return {reason:'rank-deficient-paired-predictors'}
+  for(let j=0;j<dimensions;j++) for(let i=0;i<paired.length;i++) columns[j][i]/=scales[j]
+  const response=paired.map(row=>row[dimensions]-pairedMean[dimensions])
+  const responseScale=vectorNorm(response)||1
+  if(!Number.isFinite(responseScale))return {reason:'non-finite-numerical-result'}
+  for(let i=0;i<response.length;i++)response[i]/=responseScale
+  const order=Array.from({length:dimensions},(_,i)=>i)
+  // Unit column norm makes the relative numerical rank tolerance invariant to
+  // predictor units. The tolerance measures roundoff, not statistical evidence.
+  const rankTolerance=Number.EPSILON*Math.max(paired.length,dimensions)
+  for(let k=0;k<dimensions;k++) {
+    let pivot=k, norm=vectorNorm(columns[k],k)
+    for(let j=k+1;j<dimensions;j++) {
+      const candidate=vectorNorm(columns[j],k)
+      if(candidate>norm){pivot=j;norm=candidate}
+    }
+    if(!Number.isFinite(norm))return {reason:'non-finite-numerical-result'}
+    if(norm<=rankTolerance)return {reason:'rank-deficient-paired-predictors'}
+    ;[columns[k],columns[pivot]]=[columns[pivot],columns[k]]
+    ;[order[k],order[pivot]]=[order[pivot],order[k]]
+    const reflect=columns[k].slice(k)
+    const diagonal=reflect[0]>=0?-norm:norm
+    reflect[0]-=diagonal
+    const scale=vectorNorm(reflect)
+    for(let i=0;i<reflect.length;i++)reflect[i]/=scale
+    const apply=column=>{
+      let projection=0
+      for(let i=0;i<reflect.length;i++)projection+=reflect[i]*column[k+i]
+      for(let i=0;i<reflect.length;i++)column[k+i]-=2*reflect[i]*projection
+    }
+    for(let j=k+1;j<dimensions;j++)apply(columns[j])
+    apply(response)
+    columns[k][k]=diagonal
+  }
+  const solution=Array(dimensions).fill(0), coefficients=Array(dimensions).fill(0)
+  for(let i=dimensions-1;i>=0;i--) {
+    let value=response[i]
+    for(let j=i+1;j<dimensions;j++)value-=columns[j][i]*solution[j]
+    solution[i]=value/columns[i][i]
+    coefficients[order[i]]=solution[i]*responseScale/scales[order[i]]
+  }
+  const residualDegreesOfFreedom=paired.length-dimensions-1
+  const residualSd=vectorNorm(response,dimensions)*responseScale/Math.sqrt(residualDegreesOfFreedom)
+  const residualVariance=residualSd**2
+  return {coefficients,residualDegreesOfFreedom,residualVariance}
+}
+
+/** Estimate joint outcome covariance with one optional *last* axis. The
+ * always-observed marginal uses every row; the optional-axis conditional
+ * model is identified exclusively by qualified pairs. The caller must ensure
+ * conditional invariance across the paired and unpaired evidence scopes.
+ * Explicit undefined means unobserved; nonfinite values are invalid. */
+export function estimateConditionalJointOutcomeCovariance(observations, axes) {
+  if(!Array.isArray(axes)||axes.length<2||new Set(axes).size!==axes.length||
+    !Array.from(axes).every(axis=>typeof axis==='string'&&axis.length>0)||!Array.isArray(observations))return undefined
+  const dimensions=axes.length-1
+  for(const row of observations) {
+    if(!Array.isArray(row)||row.length!==axes.length||!Object.hasOwn(row,dimensions)||
+      (row[dimensions]!==undefined&&!Number.isFinite(row[dimensions])))return undefined
+    for(let i=0;i<dimensions;i++)if(!Number.isFinite(row[i]))return undefined
+  }
+  const paired=observations.filter(row=>row[dimensions]!==undefined)
+  const counts={observations:observations.length,pairedObservations:paired.length,
+    missingObservations:observations.length-paired.length}
+  const measuredMarginal=observations.length>=2?measuredOutcomeCovariance(observations,axes.slice(0,-1)):undefined
+  const marginal=measuredMarginal&&finiteMoments(measuredMarginal)?measuredMarginal:undefined
+  const evidence={...counts,...(marginal?{marginal}:{})}
+  if(!marginal)return {...evidence,status:'unidentifiable',reason:observations.length<2?
+    'insufficient-observed-outcomes':'non-finite-numerical-result'}
+  if(!counts.missingObservations){
+    const joint=estimateJointOutcomeCovariance(observations,axes)
+    return joint&&finiteMoments(joint)?{...evidence,status:'available',joint}:
+      {...evidence,status:'unidentifiable',reason:'non-finite-numerical-result'}
+  }
+  // Centering estimates the intercept, so n-d-1 residual degrees of freedom
+  // must remain to estimate an unknown conditional variance from paired rows.
+  if(paired.length<=dimensions+1)return {...evidence,status:'unidentifiable',reason:'insufficient-paired-degrees-of-freedom'}
+  const pairedMean=axes.map((_,axis)=>paired.reduce((sum,row)=>sum+row[axis],0)/paired.length)
+  if(!pairedMean.every(Number.isFinite))return {...evidence,status:'unidentifiable',reason:'non-finite-numerical-result'}
+  const fit=fitPairedConditional(paired,dimensions,pairedMean)
+  if(fit.reason)return {...evidence,status:'unidentifiable',reason:fit.reason}
+  if(!fit.coefficients.every(Number.isFinite)||!Number.isFinite(fit.residualVariance))
+    return {...evidence,status:'unidentifiable',reason:'non-finite-numerical-result'}
+  const {coefficients,residualVariance}=fit
+  // This is the block factorization [[S,Sβ],[βᵀS,βᵀSβ+σ²]]. Compute
+  // cross moments and projected variance from the same centered measured X
+  // rows, yielding a Gram covariance plus the nonnegative residual variance.
+  // No projected value is persisted, counted, or treated as a measured E.
+  const projections=observations.map(row=>coefficients.reduce((sum,beta,i)=>sum+beta*(row[i]-marginal.mean[i]),0))
+  const cross=marginal.mean.map((mean,i)=>observations.reduce((sum,row,j)=>sum+(row[i]-mean)*projections[j],0)/(observations.length-1))
+  const projectedVariance=projections.reduce((sum,value)=>sum+value**2,0)/(observations.length-1)
+  const conditionalMean=pairedMean[dimensions]+coefficients.reduce((sum,beta,i)=>sum+beta*(marginal.mean[i]-pairedMean[i]),0)
+  const joint={axes:[...axes],observations:observations.length,
+    mean:[...marginal.mean,conditionalMean],covariance:[...marginal.covariance.map((row,i)=>[...row,cross[i]]),[...cross,projectedVariance+residualVariance]],
+    evidence:'conditional-masked-joint-outcomes',statisticalCoverage:false}
+  if(!finiteMoments(joint))return {...evidence,status:'unidentifiable',reason:'non-finite-numerical-result'}
+  return {...evidence,status:'available',joint,conditional:{...fit,
+    assumption:'conditional-target-axis-invariant-given-observed-axes'}}
 }
 
 /** Convert a covariance matrix to a correlation matrix without discarding

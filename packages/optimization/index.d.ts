@@ -122,6 +122,23 @@ export function estimateJointOutcomeCovariance(observations: readonly (readonly 
   axes: string[]; observations: number; mean: number[]; covariance: number[][];
   evidence: 'measured-joint-outcomes'; statisticalCoverage: false;
 } | undefined;
+export interface ConditionalJointOutcomeEvidence {
+  observations: number;
+  pairedObservations: number;
+  missingObservations: number;
+  marginal?: NonNullable<ReturnType<typeof estimateJointOutcomeCovariance>>;
+}
+export type ConditionalJointOutcomeCovariance = ConditionalJointOutcomeEvidence & (
+  {status: 'unidentifiable'; reason: 'insufficient-observed-outcomes' | 'insufficient-paired-degrees-of-freedom' |
+    'rank-deficient-paired-predictors' | 'non-finite-numerical-result'} |
+  {status: 'available'; joint: Omit<NonNullable<ReturnType<typeof estimateJointOutcomeCovariance>>, 'evidence'> & {
+    evidence: 'measured-joint-outcomes' | 'conditional-masked-joint-outcomes'};
+    conditional?: { coefficients: number[]; residualDegreesOfFreedom: number; residualVariance: number;
+      assumption: 'conditional-target-axis-invariant-given-observed-axes' }}
+);
+/** Last axis alone may be explicitly undefined. The caller owns conditional transport and paired evidence qualification. */
+export function estimateConditionalJointOutcomeCovariance(observations: readonly (readonly (number | undefined)[])[],
+  axes: readonly string[]): ConditionalJointOutcomeCovariance | undefined;
 export function covarianceToCorrelation(covariance: readonly (readonly number[])[]): number[][] | undefined;
 export function evaluateJointGaussianPayoff(options: {
   channels: readonly {mean: number; sd: number}[];
