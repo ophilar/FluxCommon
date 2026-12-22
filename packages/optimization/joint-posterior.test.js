@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, marginalHypervolume,
+import { evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
   uncoveredParetoBoxes } from './index.js';
 
 test('joint covariance uses complete observations on explicit axes', () => {
@@ -26,6 +26,18 @@ test('fixed zero-variance draws preserve exact hypervolume gain', () => {
   assert.equal(result.expectedRawGain,.3125);
   assert.equal(result.expectedMeaningfulGain,.3125);
   assert.equal(result.feasibleProbability,1);
+});
+
+test('covariance validation is scale-aware and a constant axis cannot covary', () => {
+  assert.deepEqual(covarianceToCorrelation([[0,0],[0,1e-20]]),[[1,0],[0,1]])
+  assert.equal(covarianceToCorrelation([[0,1e-20],[1e-20,1e-20]]),undefined)
+  assert.equal(covarianceToCorrelation([[1e-20,1e-21],[2e-21,1e-20]]),undefined)
+  for(const scale of [1e-20,1,1e20]) {
+    const correlation=covarianceToCorrelation([[scale,scale*.5],[scale*.5,scale]])
+    assert.ok(Math.abs(correlation[0][1]-.5)<Number.EPSILON*2)
+  }
+  assert.equal(evaluateJointGaussianPayoff({channels:[{mean:0,sd:0},{mean:0,sd:1}],
+    covariance:[[0,1e-20],[1e-20,1e-20]],payoff:()=>({gain:1})}),undefined)
 });
 
 test('scaled rank-deficient covariance is accepted but indefinite matrices are rejected', () => {

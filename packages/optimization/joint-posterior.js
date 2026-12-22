@@ -30,7 +30,7 @@ export function covarianceToCorrelation(covariance) {
     if (covariance[i][i] < 0) return undefined
     for (let j=i+1;j<n;j++) {
       const a=covariance[i][j], b=covariance[j][i]
-      const tolerance=Number.EPSILON*128*Math.max(1,Math.abs(a),Math.abs(b))
+      const tolerance=Number.EPSILON*128*Math.max(Math.abs(a),Math.abs(b))
       if (Math.abs(a-b)>tolerance) return undefined
     }
   }
@@ -39,8 +39,7 @@ export function covarianceToCorrelation(covariance) {
   for (let i=0;i<n;i++) for (let j=0;j<n;j++) {
     if (i===j) correlation[i][j]=1
     else if (scale[i]===0 || scale[j]===0) {
-      const tolerance=Number.EPSILON*128*Math.max(1,Math.abs(covariance[i][j]))
-      if (Math.abs(covariance[i][j])>tolerance) return undefined
+      if (covariance[i][j]!==0) return undefined
       correlation[i][j]=0
     } else correlation[i][j]=covariance[i][j]/(scale[i]*scale[j])
   }
