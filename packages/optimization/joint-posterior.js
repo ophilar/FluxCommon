@@ -1,3 +1,5 @@
+import { prepareGaussianDrawTransform, marginalHypervolumeBatch } from './portable-kernels.js'
+
 /** Estimate a same-scope joint covariance from already measured outcomes.
  * This is diagnostic/posterior input only: it is not calibration, acceptance,
  * a preference model, or a stopping certificate. The caller must provide the
@@ -143,9 +145,9 @@ export function evaluateJointGaussianPayoff({
   let rawMean=0, rawSumSquares=0, meaningfulMean=0, meaningfulSumSquares=0
   const monteCarlo=integrationMethod==='monte-carlo'
   const estimateStandardError=monteCarlo && sampleCount>1
-  const visit=(z,weight)=>{
+  const transform=prepareGaussianDrawTransform(channels,lower)
+  const visit=(draw,weight)=>{
     scenarios++
-    const draw=lower.map((row,i)=>channels[i].mean+channels[i].sd*row.reduce((sum,value,j)=>sum+value*z[j],0))
     const outcome=payoff(draw)
     const gain=outcome===undefined?0:outcome.gain
     const meaningful=trackMeaningful && outcome?.meaningful
@@ -169,16 +171,37 @@ export function evaluateJointGaussianPayoff({
       }
     }
   }
+  // Bounded transport buffer, not a sampling policy. Preserve the exact
+  // random sequence, quadrature order and callback/summation order.
+  const blockRows=Math.max(1,Math.floor(4096/n))
+  const latent=new Float64Array(blockRows*n),weights=new Float64Array(blockRows)
+  let queued=0
+  const flush=()=>{
+    if(!queued)return
+    const draws=transform(latent.subarray(0,queued*n),queued)
+    for(let i=0;i<queued;i++)visit(Array.from(draws.subarray(i*n,(i+1)*n)),weights[i])
+    queued=0
+  }
   if (monteCarlo){
     const normal=standardNormalGenerator(seededUniform(randomSeed ?? 0))
-    for (let sample=0;sample<sampleCount;sample++) visit(Array.from({length:n},()=>normal()),1/sampleCount)
+    const weight=1/sampleCount
+    for (let sample=0;sample<sampleCount;sample++){
+      for(let j=0;j<n;j++)latent[queued*n+j]=normal()
+      weights[queued++]=weight
+      if(queued===blockRows)flush()
+    }
   } else {
     const quadrature=(z,weight)=>{
-      if(z.length===n){visit(z,weight);return}
+      if(z.length===n){
+        latent.set(z,queued*n);weights[queued++]=weight
+        if(queued===blockRows)flush()
+        return
+      }
       for(const [node,nodeWeight] of nodes)quadrature([...z,node],weight*nodeWeight)
     }
     quadrature([],1)
   }
+  flush()
   const standardError=sumSquares=>Math.sqrt(Math.max(0,sumSquares)/(sampleCount*(sampleCount-1)))
   const monteCarloStandardError=estimateStandardError ? {
     rawGain:standardError(rawSumSquares),
@@ -191,6 +214,5 @@ export function evaluateJointGaussianPayoff({
 
 /** Deterministic hypervolume improvement over disjoint uncovered Pareto boxes. */
 export function marginalHypervolume(point, boxes) {
-  return boxes.reduce((sum,box)=>sum+point.reduce((volume,axis,i)=>
-    volume*Math.max(0,Math.min(axis,box.upper[i])-box.lower[i]),1),0)
+  return marginalHypervolumeBatch([point],boxes)[0]
 }

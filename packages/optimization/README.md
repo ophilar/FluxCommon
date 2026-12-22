@@ -197,3 +197,49 @@ the candidate's gain and optional materiality result, or `undefined` for infeasi
 Quadrature and seeded Monte Carlo estimate expectations, not convergence or acceptance.
 The caller owns domains, preference and the decision policy. For deterministic gains,
 `marginalHypervolume` accepts disjoint boxes from `uncoveredParetoBoxes`.
+
+### Portable compiled numerical backend
+
+The shared marginal hypervolume and Gaussian latent-to-outcome transforms
+execute through the single Rust kernel in `kernels.rs`. The package's generated
+`kernels.wasm.js` embeds the portable wasm32 artifact, so an ESM consumer needs
+neither filesystem access nor browser fetch configuration. Node and browsers
+must provide WebAssembly and `atob`; initialization errors are explicit, with
+no silently selected JavaScript numerical fallback. The callback, random
+generator, quadrature order, integration weights and payoff summation remain
+under the shared evaluator's existing contract. A completed batch is copied
+out of the module's private scratch memory before objective callbacks run,
+including callbacks that re-enter the kernel.
+
+The package includes the embedded artifact in both npm and existing Python
+transport distributions. The latter continues to launch the Node bridge; it
+does not add a Python dependency to a JavaScript consumer.
+
+Use the rustc version pinned in `package.json` with the
+`wasm32-unknown-unknown` target installed:
+
+```sh
+npm run build:wasm
+npm run verify:wasm
+npm test
+```
+
+The verification command must rebuild byte-identical embedded bytes. It
+uses portable IEEE floating-point arithmetic in the same operation order,
+without architecture-specific intrinsics or fast math. Bounded WASM buffers
+are internal numerical transport, not a new search policy. Use
+`prepareMarginalHypervolume(boxes, dimensions)` to reuse validated immutable
+box geometry and evaluate an array of points in a batch;
+`marginalHypervolumeBatch` is the convenience one-batch variant. The scalar
+`marginalHypervolume` uses that same compiled implementation. Input vectors
+must be finite and dimensionally consistent. JavaScript implementations in
+tests are parity oracles only.
+
+Release qualification requires identical artifact SHA and exact seeded
+parity on Windows, Linux and macOS, on x86-64 and ARM64. The existing
+cross-OS CI job verifies artifact rebuild and Node tests; its concrete
+runner architectures must be recorded, and ARM64 runners added or supplied
+for any missing target combinations before a multi-architecture release
+claim. Test installed npm tarballs and the existing Python transport wheel;
+browser-compatible ESM loading must be verified without Node globals. The
+staged local qualification is Windows x64 only, not a six-target claim.

@@ -34,3 +34,29 @@ jobs:
           name: fluxcommon-packages
           path: dist/*
           if-no-files-found: error
+
+  portable-kernel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Build and verify portable numerical artifact
+        working-directory: packages/optimization
+        shell: bash
+        run: |
+          echo "Platform/architecture:"
+          node -p 'process.platform + "/" + process.arch'
+          toolchain=$(node -p 'require("./package.json").config.rustcVersion')
+          rustup toolchain install "$toolchain" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$toolchain"
+          npm run verify:wasm
+          npm test

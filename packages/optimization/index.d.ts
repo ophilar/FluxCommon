@@ -139,3 +139,6 @@ export function evaluateJointGaussianPayoff(options: {
 } | undefined;
 export function paretoHypervolume(frontier: readonly {x: number; y: number}[]): number;
 export function marginalHypervolume(point: readonly number[], boxes: readonly ParetoBox[]): number;
+export const kernelSha256: string;
+export function prepareMarginalHypervolume(boxes: readonly ParetoBox[], dimensions: number): (points: readonly (readonly number[])[]) => Float64Array;
+export function marginalHypervolumeBatch(points: readonly (readonly number[])[], boxes: readonly ParetoBox[]): Float64Array;

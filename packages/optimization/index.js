@@ -888,3 +888,4 @@ export function proposeThresholdProbe({size, seed, pending, observations, interp
 }
 
 export { estimateJointOutcomeCovariance, covarianceToCorrelation, evaluateJointGaussianPayoff, marginalHypervolume } from './joint-posterior.js';
+export { kernelSha256, prepareMarginalHypervolume, marginalHypervolumeBatch } from './portable-kernels.js';

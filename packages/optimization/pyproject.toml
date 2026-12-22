@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fluxcommon-optimization"
-version = "0.7.5"
+version = "0.7.6"
 description = "Python transport for the shared FluxCommon optimization implementation"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
@@ -14,4 +14,4 @@ packages = ["fluxcommon_optimization"]
 package-dir = {fluxcommon_optimization = "."}
 
 [tool.setuptools.package-data]
-fluxcommon_optimization = ["index.js", "joint-posterior.js", "bridge.mjs", "package.json", "LICENSE"]
+fluxcommon_optimization = ["index.js", "joint-posterior.js", "portable-kernels.js", "kernels.wasm.js", "bridge.mjs", "package.json", "LICENSE"]
