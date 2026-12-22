@@ -58,7 +58,7 @@ export function normalPdf(x) {
 }
 
 function improvementAt(threshold, mean, sd) {
-  if (sd < Number.EPSILON) return Math.max(0, mean - threshold)
+  if (sd === 0) return Math.max(0, mean - threshold)
   const z = (mean - threshold) / sd
   return Math.max(0, sd * normalPdf(z) + (mean - threshold) * normalCdf(z))
 }
@@ -86,7 +86,7 @@ function logDifference(a, b) {
 }
 
 function logImprovementAt(threshold, mean, sd) {
-  if (sd < Number.EPSILON) return Math.log(Math.max(0, mean - threshold))
+  if (sd === 0) return Math.log(Math.max(0, mean - threshold))
   const z = (mean - threshold) / sd
   const logDensity = -z * z / 2 - Math.log(2 * Math.PI) / 2
   if (z >= 0) return Math.log(sd) + Math.log(normalPdf(z) + z * normalCdf(z))
@@ -96,7 +96,7 @@ function logImprovementAt(threshold, mean, sd) {
 
 export function logBoundedExpectedImprovement(incumbent, mean, sd, upper) {
   if (incumbent >= upper) return -Infinity
-  if (sd < Number.EPSILON) return Math.log(Math.max(0, Math.min(upper, mean) - incumbent))
+  if (sd === 0) return Math.log(Math.max(0, Math.min(upper, mean) - incumbent))
   const a = logImprovementAt(incumbent, mean, sd), b = logImprovementAt(upper, mean, sd)
   const difference = logDifference(a, b)
   // When the two integrals are indistinguishable to floating point, the
@@ -336,7 +336,7 @@ export function gaussianRectangleLogProbability(channels, bounds) {
         typeof lower !== 'number' || typeof upper !== 'number' || Number.isNaN(lower) || Number.isNaN(upper))
       throw new RangeError('Invalid Gaussian rectangle');
     if (lower > upper) return -Infinity;
-    if (sd < Number.EPSILON) {
+    if (sd === 0) {
       if (mean < lower || mean > upper) return -Infinity;
       continue;
     }
@@ -410,7 +410,7 @@ export function uncoveredParetoBoxes(points, dimensions) {
 /** Shared endpoint moment evaluator. Identity uses a decreasing primitive;
  * exponential axes use increasing truncated-lognormal primitives. */
 function gaussianAxisPrimitive(mean, sd, transform) {
-  if (sd < Number.EPSILON) {
+  if (sd === 0) {
     const x = transform === 'identity' ? mean : transform === 'survival' ? 1 - Math.exp(mean) : Math.exp(-mean);
     const clipped = Math.max(0, Math.min(1, x));
     return t => transform === 'identity' ? Math.max(0, clipped - t) : Math.min(t, clipped);
