@@ -39,18 +39,19 @@ export function prepareMarginalHypervolume(boxes,dimensions) {
   if(!Number.isSafeInteger(dimensions)||dimensions<0||!Array.isArray(boxes)||
     boxes.some(b=>!finiteVector(b?.lower,dimensions)||!finiteVector(b?.upper,dimensions)))
     throw new RangeError('Invalid finite marginal hypervolume geometry')
-  const flattened=new Float64Array(boxes.length*dimensions*2)
+  const boxCount=boxes.length
+  const flattened=new Float64Array(boxCount*dimensions*2)
   boxes.forEach((b,i)=>{flattened.set(b.lower,i*2*dimensions);flattened.set(b.upper,(2*i+1)*dimensions)})
   return points=>{
     if(!Array.isArray(points)||points.some(p=>!finiteVector(p,dimensions)))
       throw new RangeError('Invalid finite marginal hypervolume coordinate')
     const rows=points.length
-    if(!rows||!boxes.length)return new Float64Array(rows)
+    if(!rows||!boxCount)return new Float64Array(rows)
     const pointScalars=rows*dimensions,outputOffset=pointScalars+flattened.length
     const memory=reserve(outputOffset+rows)
     points.forEach((p,i)=>memory.set(p,i*dimensions))
     memory.set(flattened,pointScalars)
-    exports.marginal_batch(base,rows,dimensions,base+pointScalars*scalarBytes,boxes.length,base+outputOffset*scalarBytes)
+    exports.marginal_batch(base,rows,dimensions,base+pointScalars*scalarBytes,boxCount,base+outputOffset*scalarBytes)
     return memory.slice(outputOffset,outputOffset+rows)
   }
 }

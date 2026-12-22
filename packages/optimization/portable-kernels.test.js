@@ -31,6 +31,17 @@ test('compiled artifact identity and batch/one-point geometry agree exactly',()=
   assert.throws(()=>marginalHypervolumeBatch([[NaN]],[{lower:[0],upper:[1]}]),/finite/)
 })
 
+test('prepared marginal geometry remains immutable when the caller edits its original boxes',()=>{
+  const boxes=[{lower:[0],upper:[1]}]
+  const prepared=prepareMarginalHypervolume(boxes,1)
+  assert.deepEqual([...prepared([[.5]])],[.5])
+  boxes[0].upper[0]=.25
+  boxes.push({lower:[0],upper:[.1]})
+  assert.deepEqual([...prepared([[.5]])],[.5])
+  boxes.length=0
+  assert.deepEqual([...prepared([[.5]])],[.5])
+})
+
 test('compiled Gaussian transform preserves orthogonal, singular, near-singular and tiny-axis arithmetic',()=>{
   const channels=[{mean:.94,sd:.03},{mean:.91,sd:0},{mean:-.5,sd:.2},{mean:1e-12,sd:1e-15}]
   const matrices=[
