@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
+import { createJointCovarianceAccumulator, evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
   uncoveredParetoBoxes } from './index.js';
 
 test('joint covariance uses complete observations on explicit axes', () => {
@@ -180,4 +180,43 @@ test('joint payoff rejects malformed sparse covariance, correlation and channels
     assert.equal(evaluateJointGaussianPayoff({channels,covariance:matrix,payoff}),undefined)
   }
   assert.equal(evaluateJointGaussianPayoff({channels:[channels[0],,],payoff}),undefined)
+})
+test('streaming covariance shares batch result and supports disjoint merges, order and large offsets',()=>{
+  const axes=['x','y','z'],base=1e12
+  const rows=Array.from({length:100},(_,i)=>[base+i%7,-base+(i%11)*2,base+(i%13)*3])
+  const direct=createJointCovarianceAccumulator(axes),left=createJointCovarianceAccumulator(axes),right=createJointCovarianceAccumulator(axes),reverse=createJointCovarianceAccumulator(axes)
+  for(const row of rows)assert.equal(direct.append(row),true)
+  for(const [i,row] of rows.entries())assert.equal((i<37?left:right).append(row),true)
+  assert.equal(left.merge(right.snapshot()),true)
+  for(const row of [...rows].reverse())assert.equal(reverse.append(row),true)
+  const expected=estimateJointOutcomeCovariance(rows.map(row=>[row[0]-base,row[1]+base,row[2]-base]),axes)
+  const batch=estimateJointOutcomeCovariance(rows,axes)
+  assert.deepEqual(direct.snapshot().covariance,batch.covariance)
+  for(const snapshot of [left.snapshot(),reverse.snapshot(),direct.snapshot()]){
+    assert.equal(snapshot.observations,rows.length)
+    snapshot.covariance.forEach((row,i)=>row.forEach((value,j)=>close(value,expected.covariance[i][j],1e-12)))
+    snapshot.mean.forEach((value,i)=>assert.ok(Math.abs(value-[base,-base,base][i]-expected.mean[i])<.0002))
+  }
+})
+
+test('streaming rejected updates are atomic and empty/single snapshots have no covariance',()=>{
+  assert.equal(createJointCovarianceAccumulator(['x',,]),undefined)
+  const a=createJointCovarianceAccumulator(['x','y']),b=createJointCovarianceAccumulator(['x','y'])
+  assert.equal(a.snapshot().mean,undefined)
+  assert.equal(a.snapshot().covariance,undefined)
+  assert.equal(a.merge(b.snapshot()),true)
+  assert.equal(b.append([1,2]),true)
+  assert.equal(a.merge(b.snapshot()),true)
+  assert.equal(a.snapshot().covariance,undefined)
+  const before=a.snapshot()
+  assert.equal(a.append([1,,]),false)
+  assert.equal(a.append([1,Infinity]),false)
+  assert.equal(a.append([1e308,0]),false)
+  assert.equal(a.merge({...before,axes:['y','x']}),false)
+  assert.equal(a.merge({...before,centeredSum:[[1,0],[0,1]]}),false)
+  assert.deepEqual(a.snapshot(),before)
+  assert.equal(a.append([3,4]),true)
+  assert.deepEqual(a.snapshot().covariance,[[2,2],[2,2]])
+  const detached=a.snapshot();detached.mean[0]=999;detached.centeredSum[0][0]=999
+  assert.deepEqual(a.snapshot().covariance,[[2,2],[2,2]])
 })

@@ -11,17 +11,79 @@ export function estimateJointOutcomeCovariance(observations, axes) {
       !denseEvery(observations,row => Array.isArray(row) && row.length === axes.length &&
         denseEvery(row,Number.isFinite))) return undefined
   const result=measuredOutcomeCovariance(observations, axes)
-  return finiteMoments(result)?result:undefined
+  return result&&finiteMoments(result)?result:undefined
+}
+
+/** Mergeable measured sample moments (Welford/Pébay). A translated origin
+ * avoids accumulating rounding at a large common offset. Caller owns evidence
+ * scope, immutable axis order and disjoint compatible snapshots. Invalid or
+ * nonrepresentable updates leave the prior state unchanged. */
+export function createJointCovarianceAccumulator(axes) {
+  if(!Array.isArray(axes)||!axes.length||new Set(axes).size!==axes.length||
+    !denseEvery(axes,axis=>typeof axis==='string'&&axis.length>0))return undefined
+  const names=[...axes],d=names.length
+  let observations=0,origin=Array(d).fill(0),offset=Array(d).fill(0),centeredSum=Array.from({length:d},()=>Array(d).fill(0))
+  const finiteVector=row=>Array.isArray(row)&&row.length===d&&denseEvery(row,Number.isFinite)
+  const delta=Array(d),nextMean=Array(d)
+  let nextSum=Array.from({length:d},()=>Array(d))
+  const zeroMatrix=matrix=>matrix.every(row=>row.every(v=>v===0))
+  const zero=Array.from({length:d},()=>Array(d).fill(0)),zeroOffset=Array(d).fill(0)
+  const add=(count,otherOrigin,otherOffset,otherSum)=>{
+    if(!count)return true
+    const total=observations+count
+    if(!Number.isSafeInteger(total))return false
+    if(!observations){
+      observations=count;origin=[...otherOrigin];offset=[...otherOffset];centeredSum=otherSum.map(row=>[...row]);return true
+    }
+    const weight=count/total,scale=(observations/total)*count
+    for(let i=0;i<d;i++){
+      delta[i]=(otherOrigin[i]-origin[i])+(otherOffset[i]-offset[i])
+      const value=offset[i]+weight*delta[i]
+      if(!Number.isFinite(value)||!Number.isFinite(origin[i]+value))return false
+      nextMean[i]=value
+    }
+    for(let i=0;i<d;i++)for(let j=0;j<=i;j++){
+      const value=centeredSum[i][j]+otherSum[i][j]+scale*delta[i]*delta[j]
+      if(!Number.isFinite(value))return false
+      nextSum[i][j]=nextSum[j][i]=value
+    }
+    observations=total;for(let i=0;i<d;i++)offset[i]=nextMean[i];const previous=centeredSum;centeredSum=nextSum;nextSum=previous;return true
+  }
+  return {
+    append(row){return finiteVector(row)&&add(1,row,zeroOffset,zero)},
+    merge(snapshot){
+      if(!snapshot||!Array.isArray(snapshot.axes)||snapshot.axes.length!==d||
+        !denseEvery(snapshot.axes,(name,i)=>name===names[i])||
+        !Number.isSafeInteger(snapshot.observations)||snapshot.observations<0||
+        !Array.isArray(snapshot.centeredSum)||snapshot.centeredSum.length!==d||
+        !denseEvery(snapshot.centeredSum,finiteVector))return false
+      const n=snapshot.observations,m=snapshot.mean,M=snapshot.centeredSum,o=snapshot.origin,v=snapshot.meanOffset
+      if(n===0)return m===undefined&&o===undefined&&v===undefined&&zeroMatrix(M)
+      if(!finiteVector(m)||!finiteVector(o)||!finiteVector(v)||!m.every((x,i)=>o[i]+v[i]===x)||
+        n===1&&(!zeroMatrix(M)||v.some(x=>x!==0)))return false
+      for(let i=0;i<d;i++){
+        if(M[i][i]<0)return false
+        for(let j=0;j<i;j++)if(M[i][j]!==M[j][i])return false
+      }
+      return add(n,o,v,M)
+    },
+    snapshot(){
+      return {axes:[...names],observations,mean:observations?origin.map((value,i)=>value+offset[i]):undefined,
+        origin:observations?[...origin]:undefined,meanOffset:observations?[...offset]:undefined,
+        centeredSum:centeredSum.map(row=>[...row]),
+        covariance:observations>1?centeredSum.map(row=>row.map(v=>v/(observations-1))):undefined}
+    },
+  }
 }
 
 function measuredOutcomeCovariance(observations, axes) {
-  const mean=axes.map((_,axis)=>observations.reduce((sum,row)=>sum+row[axis],0)/observations.length)
-  const covariance=mean.map((_,i)=>mean.map((__,j)=>observations.reduce((sum,row)=>sum+
-    (row[i]-mean[i])*(row[j]-mean[j]),0)/(observations.length-1)))
-  return { axes: [...axes], observations: observations.length, mean, covariance,
-    evidence: 'measured-joint-outcomes', statisticalCoverage: false }
+  const accumulator=createJointCovarianceAccumulator(axes)
+  if(!accumulator)return undefined
+  for(const row of observations)if(!accumulator.append(row.length===axes.length?row:row.slice(0,axes.length)))return undefined
+  const {mean,covariance}=accumulator.snapshot()
+  return covariance?{ axes: [...axes], observations: observations.length, mean, covariance,
+    evidence: 'measured-joint-outcomes', statisticalCoverage: false }:undefined
 }
-
 const finiteMoments = result => result.mean.every(Number.isFinite) && result.covariance.every(row=>row.every(Number.isFinite))
 
 function vectorNorm(vector, start=0) {

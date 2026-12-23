@@ -118,6 +118,21 @@ export type ThresholdProbeDecision = {passIndex?: number; failIndex?: number} & 
 );
 export function proposeThresholdProbe(input: ThresholdProbeInput): ThresholdProbeDecision;
 
+export interface JointCovarianceSnapshot {
+  readonly axes: readonly string[];
+  readonly observations: number;
+  readonly mean: readonly number[] | undefined;
+  readonly origin: readonly number[] | undefined;
+  readonly meanOffset: readonly number[] | undefined;
+  readonly centeredSum: readonly (readonly number[])[];
+  readonly covariance: readonly (readonly number[])[] | undefined;
+}
+/** Merge only disjoint, same-scope snapshots from this accumulator contract. */
+export function createJointCovarianceAccumulator(axes: readonly string[]): {
+  append(row: readonly number[]): boolean;
+  merge(snapshot: JointCovarianceSnapshot): boolean;
+  snapshot(): JointCovarianceSnapshot;
+} | undefined;
 export function estimateJointOutcomeCovariance(observations: readonly (readonly number[])[], axes: readonly string[]): {
   axes: string[]; observations: number; mean: number[]; covariance: number[][];
   evidence: 'measured-joint-outcomes'; statisticalCoverage: false;
