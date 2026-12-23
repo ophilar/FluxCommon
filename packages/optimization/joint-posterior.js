@@ -353,7 +353,9 @@ export function evaluateJointGaussianPayoff({
   }
   // Bounded transport buffer, not a sampling policy. Preserve the exact
   // random sequence, quadrature order and callback/summation order.
-  const blockRows=Math.max(1,Math.floor(4096/n))
+  const maxBlockRows=Math.max(1,Math.floor(4096/n))
+  const totalRows=monteCarlo?sampleCount:nodes.length**n
+  const blockRows=Math.min(maxBlockRows,totalRows)
   const latent=new Float64Array(blockRows*n),weights=new Float64Array(blockRows)
   let queued=0
   const flush=()=>{

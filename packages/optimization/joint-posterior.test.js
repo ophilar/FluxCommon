@@ -240,3 +240,23 @@ test('batch covariance preserves qualified rank-deficient correlation payoff for
   assert.equal(result.scenarios,27)
   close(result.expectedRawGain,1)
 })
+test('small joint integrations allocate only their actual latent and weight rows',()=>{
+  const allocation=[],native=globalThis.Float64Array
+  globalThis.Float64Array=new Proxy(native,{construct(target,args){
+    if(args.length===1&&typeof args[0]==='number')allocation.push(args[0])
+    return Reflect.construct(target,args)
+  }})
+  try{
+    const channels=Array.from({length:3},()=>({mean:0,sd:1})),payoff=()=>({gain:1})
+    assert.equal(evaluateJointGaussianPayoff({channels,payoff}).scenarios,27)
+    assert.ok(allocation.includes(81)&&allocation.includes(27))
+    assert.ok(allocation.every(length=>length<=81))
+    allocation.length=0
+    assert.equal(evaluateJointGaussianPayoff({channels,payoff,integrationMethod:'monte-carlo',sampleCount:13}).scenarios,13)
+    assert.ok(allocation.includes(39)&&allocation.includes(13))
+    assert.ok(allocation.every(length=>length<=39))
+    allocation.length=0
+    assert.equal(evaluateJointGaussianPayoff({channels,payoff,integrationMethod:'monte-carlo',sampleCount:2048}).scenarios,2048)
+    assert.ok(allocation.includes(4095)&&allocation.includes(1365))
+  }finally{globalThis.Float64Array=native}
+})
