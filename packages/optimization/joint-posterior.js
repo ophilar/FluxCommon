@@ -76,14 +76,17 @@ export function createJointCovarianceAccumulator(axes) {
   }
 }
 
+// Keep the existing batch reduction order: near-rank-deficient measured
+// covariance can cross a downstream factorization roundoff boundary.
+// Explicit streaming consumers use the mergeable accumulator above.
 function measuredOutcomeCovariance(observations, axes) {
-  const accumulator=createJointCovarianceAccumulator(axes)
-  if(!accumulator)return undefined
-  for(const row of observations)if(!accumulator.append(row.length===axes.length?row:row.slice(0,axes.length)))return undefined
-  const {mean,covariance}=accumulator.snapshot()
-  return covariance?{ axes: [...axes], observations: observations.length, mean, covariance,
-    evidence: 'measured-joint-outcomes', statisticalCoverage: false }:undefined
+  const mean=axes.map((_,axis)=>observations.reduce((sum,row)=>sum+row[axis],0)/observations.length)
+  const covariance=mean.map((_,i)=>mean.map((__,j)=>observations.reduce((sum,row)=>sum+
+    (row[i]-mean[i])*(row[j]-mean[j]),0)/(observations.length-1)))
+  return { axes: [...axes], observations: observations.length, mean, covariance,
+    evidence: 'measured-joint-outcomes', statisticalCoverage: false }
 }
+
 const finiteMoments = result => result.mean.every(Number.isFinite) && result.covariance.every(row=>row.every(Number.isFinite))
 
 function vectorNorm(vector, start=0) {

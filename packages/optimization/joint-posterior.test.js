@@ -181,7 +181,7 @@ test('joint payoff rejects malformed sparse covariance, correlation and channels
   }
   assert.equal(evaluateJointGaussianPayoff({channels:[channels[0],,],payoff}),undefined)
 })
-test('streaming covariance shares batch result and supports disjoint merges, order and large offsets',()=>{
+test('streaming covariance supports disjoint merges, order and large offsets',()=>{
   const axes=['x','y','z'],base=1e12
   const rows=Array.from({length:100},(_,i)=>[base+i%7,-base+(i%11)*2,base+(i%13)*3])
   const direct=createJointCovarianceAccumulator(axes),left=createJointCovarianceAccumulator(axes),right=createJointCovarianceAccumulator(axes),reverse=createJointCovarianceAccumulator(axes)
@@ -190,8 +190,7 @@ test('streaming covariance shares batch result and supports disjoint merges, ord
   assert.equal(left.merge(right.snapshot()),true)
   for(const row of [...rows].reverse())assert.equal(reverse.append(row),true)
   const expected=estimateJointOutcomeCovariance(rows.map(row=>[row[0]-base,row[1]+base,row[2]-base]),axes)
-  const batch=estimateJointOutcomeCovariance(rows,axes)
-  assert.deepEqual(direct.snapshot().covariance,batch.covariance)
+
   for(const snapshot of [left.snapshot(),reverse.snapshot(),direct.snapshot()]){
     assert.equal(snapshot.observations,rows.length)
     snapshot.covariance.forEach((row,i)=>row.forEach((value,j)=>close(value,expected.covariance[i][j],1e-12)))
@@ -219,4 +218,25 @@ test('streaming rejected updates are atomic and empty/single snapshots have no c
   assert.deepEqual(a.snapshot().covariance,[[2,2],[2,2]])
   const detached=a.snapshot();detached.mean[0]=999;detached.centeredSum[0][0]=999
   assert.deepEqual(a.snapshot().covariance,[[2,2],[2,2]])
+})
+test('batch covariance preserves qualified rank-deficient correlation payoff for four measured outcomes',()=>{
+  // Four exact normalized tuning vectors from a fixed synthetic mixed search.
+  const rows=[
+    [.92,.87,.03052920503482279,.10436001532424279],
+    [.92,.87,.08065790301745454,.11955923505763927],
+    [.9342857142857143,.8878571428571429,.1292723357041391,.13228061072287],
+    [.9285714285714286,.8807142857142857,.211880359035499,.1378968501341626],
+  ],axes=['mean','p5','log-rate','log-encode-effort']
+  const fit=estimateConditionalJointOutcomeCovariance(rows,axes)
+  assert.equal(fit.status,'available')
+  const covariance=fit.joint.covariance.slice(0,3).map(row=>row.slice(0,3))
+  assert.deepEqual(covariance,[
+    [.00004897959183673439,.00006122448979591827,.0003593553809936772],
+    [.00006122448979591827,.00007653061224489821,.0004491942262420962],
+    [.0003593553809936772,.0004491942262420962,.00596317623506324]
+  ])
+  const result=evaluateJointGaussianPayoff({channels:Array.from({length:3},()=>({mean:0,sd:1})),
+    covariance,payoff:()=>({gain:1})})
+  assert.equal(result.scenarios,27)
+  close(result.expectedRawGain,1)
 })
