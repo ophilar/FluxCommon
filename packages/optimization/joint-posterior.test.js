@@ -157,3 +157,27 @@ test('Monte Carlo reports no standard error from one draw and uses sample varian
   assert.equal(censored.monteCarloStandardError.rawGain,2);
   assert.equal(censored.monteCarloStandardError.meaningfulGain,2);
 });
+
+test('joint covariance rejects sparse axes, sparse rows and nonfinite moments',()=>{
+  const dense=[[1,2],[2,3]]
+  assert.equal(estimateJointOutcomeCovariance([[1,,],[2,3]],['x','y']),undefined)
+  assert.equal(estimateJointOutcomeCovariance([[1,2],,[2,3]],['x','y']),undefined)
+  assert.equal(estimateJointOutcomeCovariance(dense,['x',,]),undefined)
+  assert.equal(estimateConditionalJointOutcomeCovariance([[1,2],,[2,3]],['x','y']),undefined)
+  assert.equal(estimateConditionalJointOutcomeCovariance([[1,,],[2,3]],['x','y']),undefined)
+  assert.equal(estimateConditionalJointOutcomeCovariance(dense,['x',,]),undefined)
+  const overflow=[[-1e308,0],[1e308,1]]
+  assert.equal(estimateJointOutcomeCovariance(overflow,['x','y']),undefined)
+  assert.equal(estimateConditionalJointOutcomeCovariance(overflow,['x','y']).reason,'non-finite-numerical-result')
+  assert.deepEqual(estimateJointOutcomeCovariance(dense,['x','y']).covariance,[[.5,.5],[.5,.5]])
+})
+
+test('joint payoff rejects malformed sparse covariance, correlation and channels without dispatching',()=>{
+  const channels=[{mean:0,sd:1},{mean:0,sd:1}],payoff=()=>{throw new Error('must not dispatch')}
+  for(const matrix of [[[1,,],[0,1]],[[1,0],,],[[,0],[0,1]]]){
+    assert.equal(covarianceToCorrelation(matrix),undefined)
+    assert.equal(evaluateJointGaussianPayoff({channels,correlation:matrix,payoff}),undefined)
+    assert.equal(evaluateJointGaussianPayoff({channels,covariance:matrix,payoff}),undefined)
+  }
+  assert.equal(evaluateJointGaussianPayoff({channels:[channels[0],,],payoff}),undefined)
+})

@@ -1,4 +1,4 @@
-import { prepareGaussianDrawTransform, marginalHypervolumeBatch } from './portable-kernels.js'
+import { prepareGaussianDrawTransform, marginalHypervolumeBatch, denseEvery } from './portable-kernels.js'
 
 /** Estimate a same-scope joint covariance from already measured outcomes.
  * This is diagnostic/posterior input only: it is not calibration, acceptance,
@@ -6,11 +6,12 @@ import { prepareGaussianDrawTransform, marginalHypervolumeBatch } from './portab
  * frozen axis names and one complete numeric vector per measured outcome. */
 export function estimateJointOutcomeCovariance(observations, axes) {
   if (!Array.isArray(axes) || axes.length < 2 || new Set(axes).size !== axes.length ||
-      !axes.every(axis => typeof axis === 'string' && axis.length > 0) ||
+      !denseEvery(axes,axis => typeof axis === 'string' && axis.length > 0) ||
       !Array.isArray(observations) || observations.length < 2 ||
-      observations.some(row => !Array.isArray(row) || row.length !== axes.length ||
-        row.some(value => !Number.isFinite(value)))) return undefined
-  return measuredOutcomeCovariance(observations, axes)
+      !denseEvery(observations,row => Array.isArray(row) && row.length === axes.length &&
+        denseEvery(row,Number.isFinite))) return undefined
+  const result=measuredOutcomeCovariance(observations, axes)
+  return finiteMoments(result)?result:undefined
 }
 
 function measuredOutcomeCovariance(observations, axes) {
@@ -89,13 +90,10 @@ function fitPairedConditional(paired, dimensions, pairedMean) {
  * Explicit undefined means unobserved; nonfinite values are invalid. */
 export function estimateConditionalJointOutcomeCovariance(observations, axes) {
   if(!Array.isArray(axes)||axes.length<2||new Set(axes).size!==axes.length||
-    !Array.from(axes).every(axis=>typeof axis==='string'&&axis.length>0)||!Array.isArray(observations))return undefined
+    !denseEvery(axes,axis=>typeof axis==='string'&&axis.length>0)||!Array.isArray(observations))return undefined
   const dimensions=axes.length-1
-  for(const row of observations) {
-    if(!Array.isArray(row)||row.length!==axes.length||!Object.hasOwn(row,dimensions)||
-      (row[dimensions]!==undefined&&!Number.isFinite(row[dimensions])))return undefined
-    for(let i=0;i<dimensions;i++)if(!Number.isFinite(row[i]))return undefined
-  }
+  if(!denseEvery(observations,row=>Array.isArray(row)&&row.length===axes.length&&
+    denseEvery(row,(value,i)=>i===dimensions?value===undefined||Number.isFinite(value):Number.isFinite(value))))return undefined
   const paired=observations.filter(row=>row[dimensions]!==undefined)
   const counts={observations:observations.length,pairedObservations:paired.length,
     missingObservations:observations.length-paired.length}
@@ -141,8 +139,8 @@ export function estimateConditionalJointOutcomeCovariance(observations, axes) {
  * caller-side marginal standard deviation is zero. */
 export function covarianceToCorrelation(covariance) {
   if (!Array.isArray(covariance) || !covariance.length ||
-      covariance.some(row => !Array.isArray(row) || row.length !== covariance.length ||
-        row.some(value => !Number.isFinite(value)))) return undefined
+      !denseEvery(covariance,row => Array.isArray(row) && row.length === covariance.length &&
+        denseEvery(row,Number.isFinite))) return undefined
   const n=covariance.length
   for (let i=0;i<n;i++) {
     if (covariance[i][i] < 0) return undefined
@@ -161,12 +159,12 @@ export function covarianceToCorrelation(covariance) {
       correlation[i][j]=0
     } else correlation[i][j]=covariance[i][j]/(scale[i]*scale[j])
   }
-  return correlation
+  return correlation.every(row=>row.every(Number.isFinite))?correlation:undefined
 }
 
 function choleskyCorrelation(correlation, dimensions) {
   if (!Array.isArray(correlation) || correlation.length !== dimensions ||
-      correlation.some(row => !Array.isArray(row) || row.length !== dimensions || row.some(value => !Number.isFinite(value)))) return undefined
+      !denseEvery(correlation,row => Array.isArray(row) && row.length === dimensions && denseEvery(row,Number.isFinite))) return undefined
   // A correlation matrix is a symmetric, unit-diagonal PSD matrix.  Do not
   // let an asymmetric or merely covariance-like input reach the factorization:
   // Cholesky would otherwise factor only the lower triangle and silently use a
@@ -246,7 +244,7 @@ export function evaluateJointGaussianPayoff({
   sampleCount, randomSeed, payoff, trackMeaningful=false,
 } = {}) {
   if (!Array.isArray(channels) || channels.length < 1 ||
-      channels.some(channel => !channel || ![channel.mean,channel.sd].every(Number.isFinite) || channel.sd < 0) ||
+      !denseEvery(channels,channel => channel && [channel.mean,channel.sd].every(Number.isFinite) && channel.sd >= 0) ||
       typeof payoff !== 'function') return undefined
   const n=channels.length
   const nodes=quadratureNodes(quadratureOrder)

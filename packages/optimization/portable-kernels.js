@@ -32,8 +32,8 @@ const finiteVector=(row,n)=>{
   return true
 }
 // Array.prototype.some/every skip holes, leaving a previous WASM scratch row live.
-const denseEvery=(rows,validate)=>{
-  for(let i=0;i<rows.length;i++)if(!Object.hasOwn(rows,i)||!validate(rows[i]))return false
+export const denseEvery=(rows,validate)=>{
+  for(let i=0;i<rows.length;i++)if(!Object.hasOwn(rows,i)||!validate(rows[i],i))return false
   return true
 }
 
