@@ -70,3 +70,29 @@ test('posterior callback can re-enter WASM without invalidating captured draws',
   assert.notEqual(captures[0],captures[1])
   assert.ok(captures[0].every(Number.isFinite))
 })
+
+test('sparse marginal input is rejected before stale WASM scratch rows can be reused',()=>{
+  const boxes=[{lower:[0,0],upper:[1,1]}]
+  const prepared=prepareMarginalHypervolume(boxes,2)
+  const dense=[[.5,.5],[.75,.5]]
+  assert.deepEqual([...prepared(dense)],[.25,.375])
+  const sparse=[[.5,.5],,[1,1]]
+  // Same buffer prefix contains previous row data, but holes are never coordinates.
+  assert.throws(()=>prepared(sparse),/Invalid finite marginal hypervolume coordinate/)
+  assert.throws(()=>marginalHypervolumeBatch([,[1,1]],boxes),RangeError)
+  assert.throws(()=>prepared([[,.5]]),RangeError)
+  assert.throws(()=>prepareMarginalHypervolume([boxes[0],,boxes[0]],2),RangeError)
+  assert.deepEqual([...prepared(dense)],[.25,.375])
+})
+
+test('sparse Gaussian factor, channels and latent inputs are rejected',()=>{
+  const channels=[{mean:.5,sd:.25},{mean:1,sd:.5}]
+  const lower=[[1,0],[0,1]]
+  assert.throws(()=>prepareGaussianDrawTransform([channels[0],,channels[1]],[[1,0,0],[0,1,0],[0,0,1]]),RangeError)
+  assert.throws(()=>prepareGaussianDrawTransform(channels,[[1,0],,]),RangeError)
+  assert.throws(()=>prepareGaussianDrawTransform(channels,[[1,,],[0,1]]),RangeError)
+  const prepared=prepareGaussianDrawTransform(channels,lower)
+  assert.deepEqual([...prepared([1,-1],1)],[.75,.5])
+  assert.throws(()=>prepared([1,,],1),RangeError)
+  assert.deepEqual([...prepared(new Float64Array([1,-1]),1)],[.75,.5])
+})

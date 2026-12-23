@@ -28,7 +28,12 @@ function reserve(scalars) {
 }
 const finiteVector=(row,n)=>{
   if(row?.length!==n)return false
-  for(let i=0;i<n;i++)if(!Number.isFinite(row[i]))return false
+  for(let i=0;i<n;i++)if(!Object.hasOwn(row,i)||!Number.isFinite(row[i]))return false
+  return true
+}
+// Array.prototype.some/every skip holes, leaving a previous WASM scratch row live.
+const denseEvery=(rows,validate)=>{
+  for(let i=0;i<rows.length;i++)if(!Object.hasOwn(rows,i)||!validate(rows[i]))return false
   return true
 }
 
@@ -37,13 +42,13 @@ const finiteVector=(row,n)=>{
  * from an objective callback without corrupting results. */
 export function prepareMarginalHypervolume(boxes,dimensions) {
   if(!Number.isSafeInteger(dimensions)||dimensions<0||!Array.isArray(boxes)||
-    boxes.some(b=>!finiteVector(b?.lower,dimensions)||!finiteVector(b?.upper,dimensions)))
+    !denseEvery(boxes,b=>finiteVector(b?.lower,dimensions)&&finiteVector(b?.upper,dimensions)))
     throw new RangeError('Invalid finite marginal hypervolume geometry')
   const boxCount=boxes.length
   const flattened=new Float64Array(boxCount*dimensions*2)
   boxes.forEach((b,i)=>{flattened.set(b.lower,i*2*dimensions);flattened.set(b.upper,(2*i+1)*dimensions)})
   return points=>{
-    if(!Array.isArray(points)||points.some(p=>!finiteVector(p,dimensions)))
+    if(!Array.isArray(points)||!denseEvery(points,p=>finiteVector(p,dimensions)))
       throw new RangeError('Invalid finite marginal hypervolume coordinate')
     const rows=points.length
     if(!rows||!boxCount)return new Float64Array(rows)
@@ -59,6 +64,7 @@ export function prepareMarginalHypervolume(boxes,dimensions) {
 export function marginalHypervolumeBatch(points,boxes) {
   if(!Array.isArray(points))throw new RangeError('Invalid marginal hypervolume batch')
   if(!points.length)return new Float64Array(0)
+  if(!Object.hasOwn(points,0)||points[0]==null)throw new RangeError('Invalid finite marginal hypervolume coordinate')
   return prepareMarginalHypervolume(boxes,points[0].length)(points)
 }
 
@@ -68,7 +74,7 @@ export function marginalHypervolumeBatch(points,boxes) {
 export function prepareGaussianDrawTransform(channels,lower) {
   const n=channels.length
   if(!Number.isSafeInteger(n)||n<1||lower.length!==n||
-    lower.some(row=>!finiteVector(row,n))||channels.some(c=>!Number.isFinite(c.mean)||!Number.isFinite(c.sd)||c.sd<0))
+    !denseEvery(lower,row=>finiteVector(row,n))||!denseEvery(channels,c=>Number.isFinite(c?.mean)&&Number.isFinite(c?.sd)&&c.sd>=0))
     throw new RangeError('Invalid finite Gaussian numerical factor')
   const prefixed=new Float64Array(2*n+n*n)
   channels.forEach((c,i)=>{prefixed[i]=c.mean;prefixed[n+i]=c.sd;prefixed.set(lower[i],2*n+i*n)})
