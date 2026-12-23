@@ -96,3 +96,21 @@ test('sparse Gaussian factor, channels and latent inputs are rejected',()=>{
   assert.throws(()=>prepared([1,,],1),RangeError)
   assert.deepEqual([...prepared(new Float64Array([1,-1]),1)],[.75,.5])
 })
+
+test('uncovered geometry rejects sparse frontier rows and coordinates before numerical evaluation',()=>{
+  assert.throws(()=>uncoveredParetoBoxes([[.5,,]],2),/Invalid normalized Pareto point/)
+  assert.throws(()=>uncoveredParetoBoxes([,[.5,.5]],2),/Invalid normalized Pareto point/)
+  const inheritedPoint=[.5,,]
+  Object.setPrototypeOf(inheritedPoint,Object.assign(Object.create(Array.prototype),{1:.5}))
+  assert.throws(()=>uncoveredParetoBoxes([inheritedPoint],2),/Invalid normalized Pareto point/)
+  const inheritedFrontier=[,[.5,.5]]
+  Object.setPrototypeOf(inheritedFrontier,Object.assign(Object.create(Array.prototype),{0:[.5,.5]}))
+  assert.throws(()=>uncoveredParetoBoxes(inheritedFrontier,2),/Invalid normalized Pareto point/)
+})
+test('dense complete Pareto geometry preserves exact dimensional volume',()=>{
+  const points=[[.5,.5],[.75,.25]]
+  const boxes=uncoveredParetoBoxes(points,2)
+  assert.deepEqual([...marginalHypervolumeBatch([[1,1],[.5,.5],[.75,.25]],boxes)],[.6875,0,0])
+  assert.deepEqual(uncoveredParetoBoxes([],0),[{lower:[],upper:[]}])
+  assert.deepEqual(uncoveredParetoBoxes([[]],0),[])
+})

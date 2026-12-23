@@ -383,8 +383,15 @@ export function binaryDecisionEntropy(probability) {
 /** Disjoint boxes in the unit cube not dominated by the measured frontier.
  * All axes are maximized; boundaries have zero volume. */
 function subtractParetoPoint(boxes, point, dimensions) {
-  if (point.length !== dimensions || point.some(x => !Number.isFinite(x) || x < 0 || x > 1))
+  if (!point || point.length !== dimensions)
     throw new RangeError('Invalid normalized Pareto point');
+  // Array.prototype.some skips sparse entries, which can falsely remove
+  // uncovered volume when a missing coordinate reaches Math.min.
+  for (let i = 0; i < dimensions; i++) {
+    const x = point[i];
+    if (!Object.hasOwn(point, i) || !Number.isFinite(x) || x < 0 || x > 1)
+      throw new RangeError('Invalid normalized Pareto point');
+  }
   const next = [];
   for (const box of boxes) {
     const cut = box.upper.map((u, i) => Math.min(u, point[i]));
@@ -403,7 +410,11 @@ function subtractParetoPoint(boxes, point, dimensions) {
 
 export function uncoveredParetoBoxes(points, dimensions) {
   let boxes = [{ lower: Array(dimensions).fill(0), upper: Array(dimensions).fill(1) }];
-  for (const point of points) boxes = subtractParetoPoint(boxes, point, dimensions);
+  if (!Array.isArray(points)) throw new RangeError('Invalid normalized Pareto point list');
+  for (let i = 0; i < points.length; i++) {
+    if (!Object.hasOwn(points, i)) throw new RangeError('Invalid normalized Pareto point');
+    boxes = subtractParetoPoint(boxes, points[i], dimensions);
+  }
   return boxes;
 }
 
