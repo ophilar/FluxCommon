@@ -169,6 +169,15 @@ export function evaluateJointGaussianPayoff(options: {
   /** Present only for Monte Carlo integration with at least two samples. */
   monteCarloStandardError?: {rawGain: number; meaningfulGain?: number};
 } | undefined;
+export function prepareJointGaussianPayoff(options: {
+  dimensions: number;
+  correlation?: readonly (readonly number[])[];
+  covariance?: readonly (readonly number[])[];
+  quadratureOrder?: 2 | 3 | 5;
+  integrationMethod?: 'gauss-hermite' | 'monte-carlo';
+  sampleCount?: number;
+}): ((options: Pick<Parameters<typeof evaluateJointGaussianPayoff>[0], 'channels' | 'randomSeed' | 'payoff' | 'trackMeaningful'>) =>
+  ReturnType<typeof evaluateJointGaussianPayoff>) | undefined;
 export function paretoHypervolume(frontier: readonly {x: number; y: number}[]): number;
 export function marginalHypervolume(point: readonly number[], boxes: readonly ParetoBox[]): number;
 export const kernelSha256: string;

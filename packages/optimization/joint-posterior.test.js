@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createJointCovarianceAccumulator, evaluateJointGaussianPayoff, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
+import { createJointCovarianceAccumulator, evaluateJointGaussianPayoff, prepareJointGaussianPayoff, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, marginalHypervolume,
   uncoveredParetoBoxes } from './index.js';
 
 test('joint covariance uses complete observations on explicit axes', () => {
@@ -259,4 +259,23 @@ test('small joint integrations allocate only their actual latent and weight rows
     assert.equal(evaluateJointGaussianPayoff({channels,payoff,integrationMethod:'monte-carlo',sampleCount:2048}).scenarios,2048)
     assert.ok(allocation.includes(4095)&&allocation.includes(1365))
   }finally{globalThis.Float64Array=native}
+})
+
+test('prepared joint payoff reuses an immutable rule across changed channel marginals',()=>{
+  const covariance=[[1,.5,0],[.5,1,.5],[0,.5,1]]
+  const prepare=prepareJointGaussianPayoff({dimensions:3,covariance})
+  assert.ok(prepare)
+  for(const channels of [
+    [{mean:.95,sd:.01},{mean:.92,sd:.04},{mean:-.1,sd:.5}],
+    [{mean:.89,sd:0},{mean:.82,sd:.02},{mean:.1,sd:.1}],
+  ]){
+    const draws=[],preparedDraws=[]
+    const score=draw=>draw[0]>=.93&&draw[1]>=.88&&draw[2]<0?{gain:draw[0]*draw[1],meaningful:true}:undefined
+    const single=evaluateJointGaussianPayoff({channels,covariance,trackMeaningful:true,
+      payoff:draw=>{draws.push(draw);return score(draw)}})
+    const result=prepare({channels,trackMeaningful:true,payoff:draw=>{preparedDraws.push(draw);return score(draw)}})
+    assert.deepEqual(preparedDraws,draws)
+    assert.deepEqual(result,single)
+  }
+  assert.equal(prepare({channels:[{mean:0,sd:1}],payoff:()=>{throw Error('invalid shape dispatched')}}),undefined)
 })

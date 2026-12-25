@@ -898,5 +898,5 @@ export function proposeThresholdProbe({size, seed, pending, observations, interp
   return choose(available, pass.index+span*fraction, method);
 }
 
-export { createJointCovarianceAccumulator, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, evaluateJointGaussianPayoff, marginalHypervolume } from './joint-posterior.js';
+export { createJointCovarianceAccumulator, estimateJointOutcomeCovariance, estimateConditionalJointOutcomeCovariance, covarianceToCorrelation, evaluateJointGaussianPayoff, prepareJointGaussianPayoff, marginalHypervolume } from './joint-posterior.js';
 export { kernelSha256, prepareMarginalHypervolume, marginalHypervolumeBatch } from './portable-kernels.js';

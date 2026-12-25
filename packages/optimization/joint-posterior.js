@@ -304,14 +304,20 @@ function standardNormalGenerator(uniform) {
  * An undefined payoff denotes an infeasible draw, contributing zero to its expectation.
  * The callback owns domain transforms, qualification and the actual payoff function.
  */
-export function evaluateJointGaussianPayoff({
-  channels, correlation, covariance, quadratureOrder=3, integrationMethod='gauss-hermite',
-  sampleCount, randomSeed, payoff, trackMeaningful=false,
+export function evaluateJointGaussianPayoff({ channels, correlation, covariance, quadratureOrder, integrationMethod,
+  sampleCount, randomSeed, payoff, trackMeaningful } = {}) {
+  if (!Array.isArray(channels)) return undefined
+  return prepareJointGaussianPayoff({dimensions:channels.length,correlation,covariance,quadratureOrder,
+    integrationMethod,sampleCount})?.({channels,randomSeed,payoff,trackMeaningful})
+}
+
+/** Freeze the joint Gaussian rule shared by multiple candidate marginals.
+ * Transform and accumulation retain their original scalar operation order. */
+export function prepareJointGaussianPayoff({
+  dimensions:n, correlation, covariance, quadratureOrder=3, integrationMethod='gauss-hermite',
+  sampleCount,
 } = {}) {
-  if (!Array.isArray(channels) || channels.length < 1 ||
-      !denseEvery(channels,channel => channel && [channel.mean,channel.sd].every(Number.isFinite) && channel.sd >= 0) ||
-      typeof payoff !== 'function') return undefined
-  const n=channels.length
+  if (!Number.isInteger(n)||n<1) return undefined
   const nodes=quadratureNodes(quadratureOrder)
   if ((integrationMethod !== 'gauss-hermite' && integrationMethod !== 'monte-carlo') ||
       (integrationMethod === 'gauss-hermite' && !nodes) ||
@@ -321,77 +327,91 @@ export function evaluateJointGaussianPayoff({
   const lower=choleskyCorrelation(jointCorrelation ??
     Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),n)
   if (!lower) return undefined
-  let rawGain=0, meaningfulGain=0, meaningfulProbability=0, feasibleProbability=0, scenarios=0
-  let rawMean=0, rawSumSquares=0, meaningfulMean=0, meaningfulSumSquares=0
   const monteCarlo=integrationMethod==='monte-carlo'
-  const estimateStandardError=monteCarlo && sampleCount>1
-  const transform=prepareGaussianDrawTransform(channels,lower)
-  const visit=(draw,weight)=>{
-    scenarios++
-    const outcome=payoff(draw)
-    const gain=outcome===undefined?0:outcome.gain
-    const meaningful=trackMeaningful && outcome?.meaningful
-    if (outcome!==undefined) {
-      feasibleProbability+=weight
-      rawGain+=weight*gain
-      if (meaningful){
-        meaningfulProbability+=weight
-        meaningfulGain+=weight*gain
-      }
-    }
-    if (estimateStandardError) {
-      // Welford's sample variance includes infeasible draws as zero payoff.
-      const rawDelta=gain-rawMean
-      rawMean+=rawDelta/scenarios
-      rawSumSquares+=rawDelta*(gain-rawMean)
-      if (trackMeaningful){
-        const value=meaningful?gain:0, delta=value-meaningfulMean
-        meaningfulMean+=delta/scenarios
-        meaningfulSumSquares+=delta*(value-meaningfulMean)
-      }
-    }
-  }
-  // Bounded transport buffer, not a sampling policy. Preserve the exact
-  // random sequence, quadrature order and callback/summation order.
-  const maxBlockRows=Math.max(1,Math.floor(4096/n))
   const totalRows=monteCarlo?sampleCount:nodes.length**n
+  const maxBlockRows=Math.max(1,Math.floor(4096/n))
   const blockRows=Math.min(maxBlockRows,totalRows)
-  const latent=new Float64Array(blockRows*n),weights=new Float64Array(blockRows)
-  let queued=0
-  const flush=()=>{
-    if(!queued)return
-    const draws=transform(latent.subarray(0,queued*n),queued)
-    for(let i=0;i<queued;i++)visit(Array.from(draws.subarray(i*n,(i+1)*n)),weights[i])
-    queued=0
+  // Keep the existing bounded transport memory contract. The ordinary
+  // low-dimensional tensor fits in one block; do not materialize huge tensors.
+  const quadrature=(visit,z=[],weight=1)=>{
+    if(z.length===n){visit(z,weight);return}
+    for(const [node,nodeWeight] of nodes)quadrature(visit,[...z,node],weight*nodeWeight)
   }
-  if (monteCarlo){
-    const normal=standardNormalGenerator(seededUniform(randomSeed ?? 0))
-    const weight=1/sampleCount
-    for (let sample=0;sample<sampleCount;sample++){
-      for(let j=0;j<n;j++)latent[queued*n+j]=normal()
-      weights[queued++]=weight
-      if(queued===blockRows)flush()
+  let frozen
+  if(!monteCarlo&&totalRows<=blockRows){
+    const latent=new Float64Array(totalRows*n),weights=new Float64Array(totalRows)
+    let row=0
+    quadrature((z,weight)=>{latent.set(z,row*n);weights[row++]=weight})
+    frozen={latent,weights}
+  }
+  return ({channels,randomSeed,payoff,trackMeaningful=false}={})=>{
+    if (!Array.isArray(channels)||channels.length!==n||
+      !denseEvery(channels,channel => channel && [channel.mean,channel.sd].every(Number.isFinite) && channel.sd >= 0) ||
+      typeof payoff !== 'function') return undefined
+    let rawGain=0, meaningfulGain=0, meaningfulProbability=0, feasibleProbability=0, scenarios=0
+    let rawMean=0, rawSumSquares=0, meaningfulMean=0, meaningfulSumSquares=0
+    const estimateStandardError=monteCarlo && sampleCount>1
+    const transform=prepareGaussianDrawTransform(channels,lower)
+    const visit=(draw,weight)=>{
+      scenarios++
+      const outcome=payoff(draw)
+      const gain=outcome===undefined?0:outcome.gain
+      const meaningful=trackMeaningful && outcome?.meaningful
+      if (outcome!==undefined) {
+        feasibleProbability+=weight
+        rawGain+=weight*gain
+        if (meaningful){
+          meaningfulProbability+=weight
+          meaningfulGain+=weight*gain
+        }
+      }
+      if (estimateStandardError) {
+        // Welford's sample variance includes infeasible draws as zero payoff.
+        const rawDelta=gain-rawMean
+        rawMean+=rawDelta/scenarios
+        rawSumSquares+=rawDelta*(gain-rawMean)
+        if (trackMeaningful){
+          const value=meaningful?gain:0, delta=value-meaningfulMean
+          meaningfulMean+=delta/scenarios
+          meaningfulSumSquares+=delta*(value-meaningfulMean)
+        }
+      }
     }
-  } else {
-    const quadrature=(z,weight)=>{
-      if(z.length===n){
+    // Bounded transport buffer, not a sampling policy. Preserve the exact
+    // random sequence, quadrature order and callback/summation order.
+    const latent=frozen?.latent??new Float64Array(blockRows*n),weights=frozen?.weights??new Float64Array(blockRows)
+    let queued=0
+    const flush=()=>{
+      if(!queued)return
+      const draws=transform(latent.subarray(0,queued*n),queued)
+      for(let i=0;i<queued;i++)visit(Array.from(draws.subarray(i*n,(i+1)*n)),weights[i])
+      queued=0
+    }
+    if(frozen){queued=totalRows;flush()}
+    else if (monteCarlo){
+      const normal=standardNormalGenerator(seededUniform(randomSeed ?? 0))
+      const weight=1/sampleCount
+      for (let sample=0;sample<sampleCount;sample++){
+        for(let j=0;j<n;j++)latent[queued*n+j]=normal()
+        weights[queued++]=weight
+        if(queued===blockRows)flush()
+      }
+    } else {
+      quadrature((z,weight)=>{
         latent.set(z,queued*n);weights[queued++]=weight
         if(queued===blockRows)flush()
-        return
-      }
-      for(const [node,nodeWeight] of nodes)quadrature([...z,node],weight*nodeWeight)
+      })
     }
-    quadrature([],1)
+    flush()
+    const standardError=sumSquares=>Math.sqrt(Math.max(0,sumSquares)/(sampleCount*(sampleCount-1)))
+    const monteCarloStandardError=estimateStandardError ? {
+      rawGain:standardError(rawSumSquares),
+      ...(trackMeaningful?{meaningfulGain:standardError(meaningfulSumSquares)}:{}),
+    } : undefined
+    return {expectedRawGain:rawGain,feasibleProbability:Math.min(1,feasibleProbability),scenarios,
+      ...(trackMeaningful?{expectedMeaningfulGain:meaningfulGain,meaningfulProbability:Math.min(1,meaningfulProbability)}:{}),
+      ...(estimateStandardError?{monteCarloStandardError}:{})}
   }
-  flush()
-  const standardError=sumSquares=>Math.sqrt(Math.max(0,sumSquares)/(sampleCount*(sampleCount-1)))
-  const monteCarloStandardError=estimateStandardError ? {
-    rawGain:standardError(rawSumSquares),
-    ...(trackMeaningful?{meaningfulGain:standardError(meaningfulSumSquares)}:{}),
-  } : undefined
-  return {expectedRawGain:rawGain,feasibleProbability:Math.min(1,feasibleProbability),scenarios,
-    ...(trackMeaningful?{expectedMeaningfulGain:meaningfulGain,meaningfulProbability:Math.min(1,meaningfulProbability)}:{}),
-    ...(estimateStandardError?{monteCarloStandardError}:{})}
 }
 
 /** Deterministic hypervolume improvement over disjoint uncovered Pareto boxes. */
