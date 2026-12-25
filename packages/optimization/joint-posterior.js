@@ -344,17 +344,21 @@ export function prepareJointGaussianPayoff({
     quadrature((z,weight)=>{latent.set(z,row*n);weights[row++]=weight})
     frozen={latent,weights}
   }
-  return ({channels,randomSeed,payoff,trackMeaningful=false}={})=>{
+  return ({channels,randomSeed,payoff,payoffPacked,trackMeaningful=false}={})=>{
     if (!Array.isArray(channels)||channels.length!==n||
       !denseEvery(channels,channel => channel && [channel.mean,channel.sd].every(Number.isFinite) && channel.sd >= 0) ||
-      typeof payoff !== 'function') return undefined
+      (typeof payoff === 'function') === (typeof payoffPacked === 'function')) return undefined
+    // One visitor and summation path. The legacy callback receives its original
+    // independent array; packed consumers read the transient block by offset.
+    const scoreAt=typeof payoffPacked==='function'?payoffPacked:
+      (draws,offset)=>payoff(Array.from(draws.subarray(offset,offset+n)))
     let rawGain=0, meaningfulGain=0, meaningfulProbability=0, feasibleProbability=0, scenarios=0
     let rawMean=0, rawSumSquares=0, meaningfulMean=0, meaningfulSumSquares=0
     const estimateStandardError=monteCarlo && sampleCount>1
     const transform=prepareGaussianDrawTransform(channels,lower)
-    const visit=(draw,weight)=>{
+    const visit=(draws,offset,weight)=>{
       scenarios++
-      const outcome=payoff(draw)
+      const outcome=scoreAt(draws,offset)
       const gain=outcome===undefined?0:outcome.gain
       const meaningful=trackMeaningful && outcome?.meaningful
       if (outcome!==undefined) {
@@ -384,7 +388,7 @@ export function prepareJointGaussianPayoff({
     const flush=()=>{
       if(!queued)return
       const draws=transform(latent.subarray(0,queued*n),queued)
-      for(let i=0;i<queued;i++)visit(Array.from(draws.subarray(i*n,(i+1)*n)),weights[i])
+      for(let i=0;i<queued;i++)visit(draws,i*n,weights[i])
       queued=0
     }
     if(frozen){queued=totalRows;flush()}

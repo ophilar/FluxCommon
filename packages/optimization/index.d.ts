@@ -176,7 +176,10 @@ export function prepareJointGaussianPayoff(options: {
   quadratureOrder?: 2 | 3 | 5;
   integrationMethod?: 'gauss-hermite' | 'monte-carlo';
   sampleCount?: number;
-}): ((options: Pick<Parameters<typeof evaluateJointGaussianPayoff>[0], 'channels' | 'randomSeed' | 'payoff' | 'trackMeaningful'>) =>
+}): ((options: Pick<Parameters<typeof evaluateJointGaussianPayoff>[0], 'channels' | 'randomSeed' | 'trackMeaningful'> &
+  ({ payoff: Parameters<typeof evaluateJointGaussianPayoff>[0]['payoff']; payoffPacked?: never } |
+   { payoff?: never; /** Read-only transient batch, exactly one row at offset; do not mutate or retain. */
+     payoffPacked: (draws: Readonly<Float64Array>, offset: number) => ReturnType<Parameters<typeof evaluateJointGaussianPayoff>[0]['payoff']> })) =>
   ReturnType<typeof evaluateJointGaussianPayoff>) | undefined;
 export function paretoHypervolume(frontier: readonly {x: number; y: number}[]): number;
 export function marginalHypervolume(point: readonly number[], boxes: readonly ParetoBox[]): number;

@@ -279,3 +279,23 @@ test('prepared joint payoff reuses an immutable rule across changed channel marg
   }
   assert.equal(prepare({channels:[{mean:0,sd:1}],payoff:()=>{throw Error('invalid shape dispatched')}}),undefined)
 })
+
+
+test('packed payoff preserves logical scenarios, signed gain and seeded Monte Carlo zero contributions',()=>{
+  const covariance=Array.from({length:5},(_,i)=>Array.from({length:5},(_,j)=>i===j?1:Math.abs(i-j)===1?.25:0))
+  const channels=[{mean:.95,sd:.1},{mean:.92,sd:.1},{mean:-.1,sd:.5},
+    {mean:.95,sd:.03},{mean:.92,sd:.03}]
+  // Seeded MC exceeds the existing 819-row transport block at dimensions=5.
+  for(const options of [{quadratureOrder:3},{integrationMethod:'monte-carlo',sampleCount:2048}]){
+    const evaluate=prepareJointGaussianPayoff({dimensions:5,covariance,...options})
+    const score=(x,y,z,primaryMean,primaryP5)=>x>=.93&&y>=.88&&z<0&&primaryMean*100>=95&&primaryP5*100>=92?
+      {gain:x+y-2,meaningful:x+y>2}:undefined
+    const array=evaluate({channels,randomSeed:'explicit-packed-parity',trackMeaningful:true,payoff:draw=>score(...draw)})
+    const packed=evaluate({channels,randomSeed:'explicit-packed-parity',trackMeaningful:true,
+      payoffPacked:(draws,offset)=>score(draws[offset],draws[offset+1],draws[offset+2],draws[offset+3],draws[offset+4])})
+    assert.deepEqual(packed,array)
+    assert.ok(array.feasibleProbability>0&&array.feasibleProbability<1)
+    assert.equal(array.scenarios,options.sampleCount??243)
+    assert.equal(evaluate({channels,payoff:()=>{throw Error('ambiguous dispatch')},payoffPacked:()=>{throw Error('ambiguous dispatch')}}),undefined)
+  }
+})
