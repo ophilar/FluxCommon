@@ -8,15 +8,18 @@ test('union complement has no double counting', () => {
   assert.ok(expectedParetoGain(boxes,[{...x[0],mean:.4},{...x[1],mean:.7}]) < 1e-12);
 });
 test('exponential Gaussian integrals match numerical quadrature', () => {
-  for (const transform of ['identity','survival','inverse-exp']) {
-    const mean=.3, sd=.7, low=.17, high=.86;
-    let estimate=0;
-    const dx=.0005;
-    for(let x=-6;x<6;x+=dx) {
+  const transforms=['identity','survival','inverse-exp'], estimates=[0,0,0];
+  const mean=.3, sd=.7, low=.17, high=.86;
+  const dx=.0005;
+  for(let x=-6;x<6;x+=dx) {
+    const density=Math.exp(-(((x-mean)/sd)**2)/2)/(sd*Math.sqrt(2*Math.PI));
+    for(const [i,transform] of transforms.entries()) {
       const y=transform==='identity'?x:transform==='survival'?1-Math.exp(x):Math.exp(-x);
-      estimate+=Math.max(0,Math.min(high,y)-low)*Math.exp(-(((x-mean)/sd)**2)/2)/(sd*Math.sqrt(2*Math.PI))*dx;
+      estimates[i]+=Math.max(0,Math.min(high,y)-low)*density*dx;
     }
-    assert.ok(Math.abs(gaussianAxisIntegral(mean,sd,transform,low,high)-estimate)<1e-6, transform);
+  }
+  for (const [i,transform] of transforms.entries()) {
+    assert.ok(Math.abs(gaussianAxisIntegral(mean,sd,transform,low,high)-estimates[i])<1e-6, transform);
   }
 });
 test('cost and gain are paired, not extrema from different probes', () => {
