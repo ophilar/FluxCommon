@@ -63,7 +63,11 @@ test('posterior callback can re-enter WASM without invalidating captured draws',
   const channels=[{mean:.5,sd:.1},{mean:.5,sd:.1},{mean:.5,sd:.1}]
   const captures=[],boxes=uncoveredParetoBoxes([[.3,.3,.3]],3)
   const options={channels,integrationMethod:'monte-carlo',sampleCount:2049,randomSeed:'reentrant-kernel'}
-  const a=evaluateJointGaussianPayoff({...options,payoff:p=>{captures.push(p);return {gain:marginalHypervolume(p,boxes)}}})
+  const prepared=prepareMarginalHypervolume(boxes,3)
+  let directChecked=false
+  const a=evaluateJointGaussianPayoff({...options,payoff:p=>{captures.push(p);const value=prepared([p])[0]
+    if(!directChecked){assert.equal(marginalHypervolume(p,boxes),value);directChecked=true}
+    return {gain:value}}})
   const b=evaluateJointGaussianPayoff({...options,payoff:p=>({gain:referenceMarginal(p,boxes)})})
   assert.deepEqual(a,b)
   assert.equal(captures.length,2049)

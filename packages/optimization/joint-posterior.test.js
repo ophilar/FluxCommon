@@ -278,6 +278,33 @@ test('prepared joint payoff reuses an immutable rule across changed channel marg
     assert.deepEqual(result,single)
   }
   assert.equal(prepare({channels:[{mean:0,sd:1}],payoff:()=>{throw Error('invalid shape dispatched')}}),undefined)
+  const moments=[{mean:.95,sd:.01},{mean:.92,sd:.04},{mean:-.1,sd:.5}]
+  for(const [quadratureOrder,scenarios] of [[2,8],[3,27],[5,125]]){
+    const rule=prepareJointGaussianPayoff({dimensions:3,covariance,quadratureOrder})
+    const mean=rule({channels:moments,payoff:x=>({gain:x[0]})})
+    const square=rule({channels:moments,payoff:x=>({gain:x[0]*x[0]})})
+    const cross=rule({channels:moments,payoff:x=>({gain:x[0]*x[1]})})
+    assert.equal(mean.scenarios,scenarios)
+    assert.ok(Math.abs(mean.expectedRawGain-moments[0].mean)<1e-10)
+    assert.ok(Math.abs(square.expectedRawGain-(moments[0].mean**2+moments[0].sd**2))<1e-10)
+    assert.ok(Math.abs(cross.expectedRawGain-(moments[0].mean*moments[1].mean+.5*moments[0].sd*moments[1].sd))<1e-10)
+  }
+  const frozenRule=prepareJointGaussianPayoff({dimensions:3,covariance,quadratureOrder:3})
+  const frozenCross=frozenRule({channels:moments,payoff:x=>({gain:x[0]*x[1]})})
+  covariance[0][1]=0
+  covariance[1][0]=0
+  const after=frozenRule({channels:moments,payoff:x=>({gain:x[0]*x[1]})})
+  assert.deepEqual(after,frozenCross)
+  assert.ok(Math.abs(frozenCross.expectedRawGain-(moments[0].mean*moments[1].mean+.5*moments[0].sd*moments[1].sd))<1e-10)
+  const gated=prepareJointGaussianPayoff({dimensions:2,covariance:[[1,0],[0,1]],quadratureOrder:2})({
+    channels:[{mean:0,sd:1},{mean:0,sd:1}],trackMeaningful:true,payoff:x=>
+      x[0]>=0&&x[1]>=0?{gain:1,meaningful:true}:x[0]>=0&&x[1]<0?{gain:-1,meaningful:true}:
+        x[0]<0&&x[1]>=0?{gain:.25,meaningful:false}:undefined})
+  assert.equal(gated.scenarios,4)
+  assert.equal(gated.feasibleProbability,.75)
+  assert.equal(gated.meaningfulProbability,.5)
+  assert.equal(gated.expectedRawGain,.0625)
+  assert.equal(gated.expectedMeaningfulGain,0)
 })
 
 
